@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { Upload, FileSpreadsheet, Calculator, FolderOpen, CheckCircle, ArrowRight, DollarSign, FileText, AlertTriangle } from 'lucide-react';
+import { Upload, FileSpreadsheet, Calculator, FolderOpen, CheckCircle, ArrowRight, DollarSign, FileText, AlertTriangle, List } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, HeadingLevel, AlignmentType, WidthType, ShadingType, VerticalAlign } from 'docx';
 import { saveAs } from 'file-saver';
@@ -28,6 +28,7 @@ const ATGCBudgetGenerator = () => {
   });
   const [loading, setLoading] = useState(false);
   const [calculatedBudget, setCalculatedBudget] = useState(null);
+  const [detailedItems, setDetailedItems] = useState(null); // NOVO: itens detalhados por rubrica
   const [finalBudget, setFinalBudget] = useState(null);
   const [financialInputs, setFinancialInputs] = useState({
     impostos: 0,
@@ -48,63 +49,81 @@ const ATGCBudgetGenerator = () => {
       return;
     }
 
-    const t_incubacao = financialInputs.incubacao / 100;
-    const t_impostos  = financialInputs.impostos / 100;
+    // Taxas nominais (valores inseridos pelo usuário)
+    const t_incubacao_nominal = financialInputs.incubacao / 100;
+    const t_impostos_nominal  = financialInputs.impostos / 100;
     const perc_reserva = financialInputs.reserva / 100;
     const perc_invest  = financialInputs.investimentos / 100;
     const perc_lucro   = financialInputs.lucro / 100;
 
+    // Validação básica
     const sum_net_perc = perc_reserva + perc_invest + perc_lucro;
-    const sum_tax_perc = t_incubacao + t_impostos;
+    const soma_taxas_nominal = t_impostos_nominal + t_incubacao_nominal;
 
-    if (sum_net_perc >= 1 || sum_tax_perc >= 1) {
+    if (sum_net_perc >= 1 || soma_taxas_nominal >= 1) {
       setValidationError(
         `Erro: Taxas inválidas. Soma dos percentuais líquidos: ${formatPercent(sum_net_perc)}, ` +
-        `Soma das taxas: ${formatPercent(sum_tax_perc)}. Valores devem ser < 100%.`
+        `Soma das taxas: ${formatPercent(soma_taxas_nominal)}. Valores devem ser < 100%.`
       );
       setFinalBudget(null);
       return;
     }
     setValidationError('');
 
-    // Valores líquidos (alvos) definidos como % do custo parcial
+    // === NOVA LÓGICA CORRETA ===
+    // Quando emitimos NF, pagamos impostos sobre o valor da NF
+    // Queremos que APÓS pagar impostos, sobre X para margem/fundos
+    
+    // Percentuais desejados líquidos (aplicados sobre custos)
+    const percentual_total_desejado = perc_reserva + perc_invest + perc_lucro;
+    
+    // Valor líquido desejado para margem/fundos
+    const valor_liquido_desejado = custoTotalParcial * percentual_total_desejado;
+    
+    // Para obter esse valor líquido APÓS pagar impostos, precisamos faturar:
+    // ValorBruto = (Custos + ValorLiquidoDesejado) / (1 - soma_taxas)
+    // Isso porque: ValorBruto × (1 - taxa) = líquido após impostos
+    
+    const subtotalAntesImpostos = custoTotalParcial + valor_liquido_desejado;
+    const valorBruto = subtotalAntesImpostos / (1 - soma_taxas_nominal);
+    
+    // Impostos pagos (sobre o valor bruto da NF)
+    const impostos_totais_pagos = valorBruto * soma_taxas_nominal;
+    const impostos_legais = valorBruto * t_impostos_nominal;
+    const taxa_incubacao = valorBruto * t_incubacao_nominal;
+    
+    // Verificação: ValorBruto - Impostos = Custos + Margem/Fundos
+    const valor_liquido_apos_impostos = valorBruto - impostos_totais_pagos;
+    
+    // Distribuição proporcional dos valores líquidos
     const net_reserve = custoTotalParcial * perc_reserva;
     const net_invest  = custoTotalParcial * perc_invest;
     const net_profit  = custoTotalParcial * perc_lucro;
-
-    // Receita líquida total (valores livres)
     const receitaLiquida = net_reserve + net_invest + net_profit;
-
-    // Subtotal (custos + valores líquidos)
-    const subtotalGeral = custoTotalParcial + receitaLiquida;
-
-    // === GROSS-UP CORRETO ===
-    // Se incubação (ι) e impostos (τ) incidem sobre o BRUTO, então:
-    // Bruto = Subtotal / [ 1 - (ι + τ) ]
-    const bruto = subtotalGeral / (1 - (t_incubacao + t_impostos));
-
-    const taxaIncubacaoLiquida = bruto * t_incubacao;   // ι sobre o bruto
-    const impostosGov          = bruto * t_impostos;    // τ sobre o bruto
-    const impostosTotais       = taxaIncubacaoLiquida + impostosGov;
 
     const detalhes = {
       custoTotalParcial,
-      valorBruto: bruto,
-      taxaIncubacaoLiquida,
-      impostosGov,
-      impostosTotais,
+      valorBruto: valorBruto,
+      taxaIncubacaoLiquida: taxa_incubacao,
+      impostosGov: impostos_legais,
+      impostosTotais: impostos_totais_pagos,
       fundoReserva: net_reserve,
       fundoInvestimentos: net_invest,
       lucroContabil: net_profit,
-      receitaLiquida,
-      subtotalGeral,
-      custoTotalFinal: bruto, // por clareza
+      receitaLiquida: receitaLiquida,
+      subtotalGeral: subtotalAntesImpostos, // custo + margem/fundos antes dos impostos
+      custoTotalFinal: valorBruto,
       taxasNominais: {
-        impostos: t_impostos,
-        incubacao: t_incubacao,
+        impostos: t_impostos_nominal,
+        incubacao: t_incubacao_nominal,
         reserva: perc_reserva,
         investimentos: perc_invest,
         lucro: perc_lucro
+      },
+      grossups: {
+        impostos: t_impostos_nominal / (1 - t_impostos_nominal),
+        incubacao: t_incubacao_nominal / (1 - t_incubacao_nominal),
+        composto: soma_taxas_nominal / (1 - soma_taxas_nominal)
       }
     };
     setFinalBudget(detalhes);
@@ -145,6 +164,47 @@ const ATGCBudgetGenerator = () => {
     }
   };
 
+  // ======= NOVA FUNÇÃO: Extração de itens detalhados por rubrica =======
+  const extractDetailedItems = () => {
+    const details = { PE: [], MC: [], MP: [], ST: [], VD: [], OU: [] };
+    
+    // Mapeamento de colunas de descrição por rubrica
+    const descriptionColumns = {
+      PE: 'Nome',           // Pessoal usa "Nome"
+      MC: 'Especificacao',  // Material de Consumo usa "Especificacao"
+      MP: 'Especificacao',  // Material Permanente usa "Especificacao"
+      ST: 'Especificacao',  // Serviços de Terceiros usa "Especificacao"
+      VD: 'Especificacao',  // Viagens e Diárias usa "Especificacao"
+      OU: 'Especificacao'   // Outros usa "Especificacao"
+    };
+    
+    if (uploadedFile) {
+      ['PE', 'MC', 'MP', 'ST', 'VD', 'OU'].forEach(tabName => {
+        const tab = uploadedFile[tabName];
+        if (tab && tab.length > 1) {
+          const headers = tab[0];
+          const descColumn = descriptionColumns[tabName];
+          const descIndex = headers.indexOf(descColumn);
+          const custoTotIndex = headers.indexOf('Custo_tot');
+          
+          if (custoTotIndex !== -1) {
+            for (let i = 1; i < tab.length; i++) {
+              const custoItem = parseFloat(tab[i][custoTotIndex]) || 0;
+              if (custoItem > 0) {
+                details[tabName].push({
+                  descricao: descIndex !== -1 ? (tab[i][descIndex] || `Item ${i}`) : `Item ${i}`,
+                  custo: custoItem
+                });
+              }
+            }
+          }
+        }
+      });
+    }
+    
+    return details;
+  };
+
   // ======= Agregação de custos por aba =======
   const calculateBudget = () => {
     setLoading(true);
@@ -179,898 +239,1039 @@ const ATGCBudgetGenerator = () => {
         totalVD: projectCosts.VD,
         totalOU: projectCosts.OU,
         total: custoTotalParcial
-      },
-      detalhamento: {
-        custos: {
-          MC: projectCosts.MC,
-          MP: projectCosts.MP,
-          PE: projectCosts.PE,
-          ST: projectCosts.ST,
-          VD: projectCosts.VD,
-          OU: projectCosts.OU,
-          subtotal: projectCosts.total
-        }
       }
     });
-    setCurrentStep('results');
+    
+    // NOVO: Extrai itens detalhados
+    const itemsDetail = extractDetailedItems();
+    setDetailedItems(itemsDetail);
+
     setLoading(false);
   };
 
-  // ======= Exportação XLSX com formatação =======
+  // ======= Geração XLSX (atualizada para incluir detalhamento) =======
   const generateXLSX = () => {
-    if (!calculatedBudget || !finalBudget) {
-      alert("Não há dados de orçamento final para exportar.");
-      return;
-    }
     const wb = XLSX.utils.book_new();
-
-    // Tabelas base (valores numéricos, formatos aplicados depois)
-    const compItems = [
-      { name: 'Material Permanente', value: calculatedBudget.resumo.totalMP },
-      { name: 'Material de Consumo', value: calculatedBudget.resumo.totalMC },
-      { name: 'Pessoal', value: calculatedBudget.resumo.totalPE },
-      { name: 'Serviços de Terceiros', value: calculatedBudget.resumo.totalST },
-      { name: 'Viagens e Diárias', value: calculatedBudget.resumo.totalVD },
-      { name: 'Outros', value: calculatedBudget.resumo.totalOU }
-    ].filter(item => item.value > 0);
-
-    const ws0_data = [
-      ["RESUMO DO PROJETO"], [],
-      ["Número do Orçamento:", projectInfo.numeroOrcamento],
-      ["Nome do Projeto:", projectInfo.nome],
-      ["Empresa:", projectInfo.empresa],
-      ["Coordenador ATGC:", projectInfo.coordenador],
-      ["Responsável da Empresa:", projectInfo.responsavel],
+    
+    // ABA 1: Informações do Projeto
+    const infoData = [
+      ['INFORMAÇÕES DO PROJETO'],
       [],
-      ["COMPOSIÇÃO ORÇAMENTÁRIA"], [],
-      ["Rubrica", "Valor (R$)", "Percentual (%)"],
-      ...compItems.map(item => [
-        item.name,
-        Number(item.value.toFixed(2)),
-        (item.value / finalBudget.custoTotalParcial) // número (0–1)
-      ]),
-      [],
-      ["TOTAL GERAL", Number(finalBudget.custoTotalParcial.toFixed(2)), 1]
+      ['Número do Orçamento', projectInfo.numeroOrcamento],
+      ['Nome do Projeto', projectInfo.nome],
+      ['Empresa', projectInfo.empresa],
+      ['Coordenador', projectInfo.coordenador],
+      ['Responsável pela Elaboração', projectInfo.responsavel],
+      ['Observações', projectInfo.observacoes]
     ];
-    const ws0 = XLSX.utils.aoa_to_sheet(ws0_data);
-    ws0['!cols'] = [{ width: 30 }, { width: 18 }, { width: 15 }];
+    const wsInfo = XLSX.utils.aoa_to_sheet(infoData);
+    XLSX.utils.book_append_sheet(wb, wsInfo, 'Informações');
 
-    // DEMONSTRATIVO FINAL (com Investimento)
-    const wsFinal_data = [
-      ["DEMONSTRATIVO FINAL"], [],
-      ["Descrição", "Valor (R$)", "Percentual"],
-      ["Custo Total Parcial", Number(finalBudget.custoTotalParcial.toFixed(2)), finalBudget.custoTotalParcial / finalBudget.valorBruto],
-      ["Fundo de Reserva", Number(finalBudget.fundoReserva.toFixed(2)), finalBudget.fundoReserva / finalBudget.valorBruto],
-      ["Investimento", Number(finalBudget.fundoInvestimentos.toFixed(2)), finalBudget.fundoInvestimentos / finalBudget.valorBruto],
-      ["Lucro", Number(finalBudget.lucroContabil.toFixed(2)), finalBudget.lucroContabil / finalBudget.valorBruto],
-      [],
-      ["RECEITA LÍQUIDA (Reserva + Investimento + Lucro)", Number(finalBudget.receitaLiquida.toFixed(2)), finalBudget.receitaLiquida / finalBudget.valorBruto],
-      [],
-      ["SUBTOTAL", Number(finalBudget.subtotalGeral.toFixed(2)), finalBudget.subtotalGeral / finalBudget.valorBruto],
-      [],
-      ["Taxa Incubação/UFPR", Number(finalBudget.taxaIncubacaoLiquida.toFixed(2)), finalBudget.taxaIncubacaoLiquida / finalBudget.valorBruto],
-      ["Impostos Legais", Number(finalBudget.impostosGov.toFixed(2)), finalBudget.impostosGov / finalBudget.valorBruto],
-      ["Impostos e Taxas Totais", Number(finalBudget.impostosTotais.toFixed(2)), finalBudget.impostosTotais / finalBudget.valorBruto],
-      [],
-      ["CUSTO TOTAL FINAL (Valor Bruto)", Number(finalBudget.custoTotalFinal.toFixed(2)), 1],
-    ];
-    const wsFinal = XLSX.utils.aoa_to_sheet(wsFinal_data);
-    wsFinal['!cols'] = [{ width: 38 }, { width: 20 }, { width: 15 }];
-
-    // ===== Aplicar number formats (Excel) =====
-    const applyFormats = (ws, moneyColIdx, percentColIdx) => {
-      const range = XLSX.utils.decode_range(ws['!ref']);
-      for (let R = range.s.r; R <= range.e.r; ++R) {
-        for (let C = range.s.c; C <= range.e.c; ++C) {
-          const addr = XLSX.utils.encode_cell({ r: R, c: C });
-          const cell = ws[addr];
-          if (!cell) continue;
-          // Coluna de moeda
-          if (C === moneyColIdx && typeof cell.v === 'number') {
-            cell.t = 'n';
-            cell.z = '_-"R$"* #,##0.00_-;-"R$"* #,##0.00_-;_-"R$"* "-"??_-';
-          }
-          // Coluna de percentual (número 0–1)
-          if (C === percentColIdx && typeof cell.v === 'number') {
-            cell.t = 'n';
-            cell.z = '0.00%';
-          }
-        }
-      }
+    // ABA 2: NOVO - Detalhamento por Rubrica
+    const detailData = [['DETALHAMENTO POR RUBRICA'], []];
+    
+    const rubricaNames = {
+      PE: 'Pessoal (PE)',
+      MC: 'Material de Consumo (MC)',
+      MP: 'Material Permanente (MP)',
+      ST: 'Serviços de Terceiros (ST)',
+      VD: 'Viagens e Diárias (VD)',
+      OU: 'Outros (OU)'
     };
-    applyFormats(ws0, 1, 2);
-    applyFormats(wsFinal, 1, 2);
+    
+    ['PE', 'MC', 'MP', 'ST', 'VD', 'OU'].forEach(rubrica => {
+      if (detailedItems[rubrica] && detailedItems[rubrica].length > 0) {
+        detailData.push([rubricaNames[rubrica]]);
+        detailData.push(['Descrição', 'Valor (R$)']);
+        
+        detailedItems[rubrica].forEach(item => {
+          detailData.push([item.descricao, item.custo]);
+        });
+        
+        const total = detailedItems[rubrica].reduce((sum, item) => sum + item.custo, 0);
+        detailData.push(['SUBTOTAL', total]);
+        detailData.push([]);
+      }
+    });
+    
+    const wsDetail = XLSX.utils.aoa_to_sheet(detailData);
+    XLSX.utils.book_append_sheet(wb, wsDetail, 'Detalhamento');
 
-    XLSX.utils.book_append_sheet(wb, ws0, "0-Resumo_Projeto");
-    XLSX.utils.book_append_sheet(wb, wsFinal, "1-Demonstrativo_Final");
+    // ABA 3: Síntese de Custos (apenas totais)
+    const resumoData = [
+      ['SÍNTESE DE CUSTOS POR RUBRICA'],
+      [],
+      ['Rubrica', 'Valor (R$)'],
+      ['Pessoal (PE)', calculatedBudget.resumo.totalPE],
+      ['Material de Consumo (MC)', calculatedBudget.resumo.totalMC],
+      ['Material Permanente (MP)', calculatedBudget.resumo.totalMP],
+      ['Serviços de Terceiros (ST)', calculatedBudget.resumo.totalST],
+      ['Viagens e Diárias (VD)', calculatedBudget.resumo.totalVD],
+      ['Outros (OU)', calculatedBudget.resumo.totalOU],
+      [],
+      ['CUSTO TOTAL PARCIAL', calculatedBudget.resumo.total]
+    ];
+    const wsResumo = XLSX.utils.aoa_to_sheet(resumoData);
+    XLSX.utils.book_append_sheet(wb, wsResumo, 'Síntese de Custos');
 
-    const fileName = `Orcamento_ATGC_${projectInfo.numeroOrcamento || 'SemNumero'}_Completo.xlsx`;
-    XLSX.writeFile(wb, fileName);
+    // ABA 4: Demonstrativo Final
+    const finalData = [
+      ['DEMONSTRATIVO FINANCEIRO FINAL'],
+      [],
+      ['Descrição', 'Valor (R$)', 'Percentual (%)'],
+      ['Custo Total Parcial', finalBudget.custoTotalParcial, (finalBudget.custoTotalParcial / finalBudget.valorBruto * 100).toFixed(2)],
+      ['Fundo de Reserva', finalBudget.fundoReserva, (finalBudget.fundoReserva / finalBudget.valorBruto * 100).toFixed(2)],
+      ['Investimento', finalBudget.fundoInvestimentos, (finalBudget.fundoInvestimentos / finalBudget.valorBruto * 100).toFixed(2)],
+      ['Lucro', finalBudget.lucroContabil, (finalBudget.lucroContabil / finalBudget.valorBruto * 100).toFixed(2)],
+      ['Receita Líquida', finalBudget.receitaLiquida, (finalBudget.receitaLiquida / finalBudget.valorBruto * 100).toFixed(2)],
+      ['SUBTOTAL', finalBudget.subtotalGeral, (finalBudget.subtotalGeral / finalBudget.valorBruto * 100).toFixed(2)],
+      ['Taxa de Incubação/UFPR', finalBudget.taxaIncubacaoLiquida, (finalBudget.taxaIncubacaoLiquida / finalBudget.valorBruto * 100).toFixed(2)],
+      ['Impostos Legais', finalBudget.impostosGov, (finalBudget.impostosGov / finalBudget.valorBruto * 100).toFixed(2)],
+      ['Impostos e Taxas Totais', finalBudget.impostosTotais, (finalBudget.impostosTotais / finalBudget.valorBruto * 100).toFixed(2)],
+      ['CUSTO TOTAL FINAL', finalBudget.custoTotalFinal, 100.00]
+    ];
+    const wsFinal = XLSX.utils.aoa_to_sheet(finalData);
+    XLSX.utils.book_append_sheet(wb, wsFinal, 'Demonstrativo Final');
+
+    XLSX.writeFile(wb, `Orcamento_${projectInfo.numeroOrcamento || 'ATGC'}.xlsx`);
   };
 
-  // ======= Exportação DOCX (layout e rótulos coerentes) =======
-  const generateDOCX = () => {
-    if (!calculatedBudget || !finalBudget) {
-      alert("Não há dados de orçamento final para exportar.");
-      return;
-    }
-    const fontFamily = "Helvetica";
-    const headerColor = "2563EB";
-    const totalColor = "D1FAE5";
-    const subtotalColor = "bae6fd";
-    const redColor = "EF4444";
-    const whiteColor = "FFFFFF";
-
-    const createTableCell = (text, { bold = false, align = AlignmentType.LEFT, color = "000000", shading = {}, width = null } = {}) => {
-      return new TableCell({
-        children: [new Paragraph({
-          children: [new TextRun({ text: String(text), bold, font: fontFamily, color })],
-          alignment: align
-        })],
-        shading,
-        width: width ? { size: width, type: WidthType.PERCENTAGE } : undefined,
-        verticalAlign: VerticalAlign.CENTER,
-      });
+  // ======= Geração DOCX (atualizada para incluir detalhamento) =======
+  const generateDOCX = async () => {
+    const rubricaNames = {
+      PE: 'Pessoal (PE)',
+      MC: 'Material de Consumo (MC)',
+      MP: 'Material Permanente (MP)',
+      ST: 'Serviços de Terceiros (ST)',
+      VD: 'Viagens e Diárias (VD)',
+      OU: 'Outros (OU)'
     };
 
     const sections = [];
-    sections.push(new Paragraph({ text: `Orçamento #${projectInfo.numeroOrcamento}`, heading: HeadingLevel.HEADING_1, alignment: AlignmentType.CENTER }));
-    sections.push(new Paragraph({ text: projectInfo.nome, heading: HeadingLevel.HEADING_2, alignment: AlignmentType.CENTER }));
-    sections.push(new Paragraph({ text: "" }));
 
-    [
-      { label: "Empresa Solicitante:", value: projectInfo.empresa },
-      { label: "Coordenador ATGC:", value: projectInfo.coordenador },
-      { label: "Responsável da Empresa:", value: projectInfo.responsavel },
-    ].forEach(info => sections.push(new Paragraph({
-      children: [
-        new TextRun({ text: info.label + " ", bold: true, font: fontFamily }),
-        new TextRun({ text: info.value, font: fontFamily }),
-      ]
-    })));
-    if (projectInfo.observacoes) {
-      sections.push(new Paragraph({ text: "" }));
-      sections.push(new Paragraph({
-        children: [
-          new TextRun({ text: "Observações: ", bold: true, font: fontFamily }),
-          new TextRun({ text: projectInfo.observacoes, font: fontFamily }),
-        ]
-      }));
-    }
-    sections.push(new Paragraph({ text: "" }));
-
-    // Tabela de composição
-    const custosRows = [
-      new TableRow({
-        children: [
-          createTableCell("Rubrica Orçamentária", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 50 }),
-          createTableCell("Valor (R$)", { bold: true, align: AlignmentType.CENTER, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 25 }),
-          createTableCell("%", { bold: true, align: AlignmentType.CENTER, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 25 }),
-        ], tableHeader: true
+    // Seção 1: Informações do Projeto
+    sections.push(
+      new Paragraph({
+        text: 'INFORMAÇÕES DO PROJETO',
+        heading: HeadingLevel.HEADING_1,
+        alignment: AlignmentType.CENTER
       }),
-      ...[
-        { name: 'Material Permanente', value: calculatedBudget.resumo.totalMP },
-        { name: 'Material de Consumo', value: calculatedBudget.resumo.totalMC },
-        { name: 'Pessoal', value: calculatedBudget.resumo.totalPE },
-        { name: 'Serviços de Terceiros', value: calculatedBudget.resumo.totalST },
-        { name: 'Viagens e Diárias', value: calculatedBudget.resumo.totalVD },
-        { name: 'Outros', value: calculatedBudget.resumo.totalOU },
-      ].filter(row => row.value > 0).map(row => new TableRow({
-        children: [
-          createTableCell(row.name),
-          createTableCell(formatCurrency(row.value), { align: AlignmentType.RIGHT }),
-          createTableCell(formatPercent(row.value / finalBudget.custoTotalParcial), { align: AlignmentType.RIGHT }),
-        ]
-      })),
-      new TableRow({
-        children: [
-          createTableCell("CUSTO TOTAL PARCIAL", { bold: true, shading: { type: ShadingType.SOLID, fill: totalColor } }),
-          createTableCell(formatCurrency(finalBudget.custoTotalParcial), { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: totalColor } }),
-          createTableCell("100,00%", { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: totalColor } }),
-        ]
+      new Paragraph({ text: '' }),
+      new Paragraph({ text: `Número do Orçamento: ${projectInfo.numeroOrcamento}` }),
+      new Paragraph({ text: `Nome do Projeto: ${projectInfo.nome}` }),
+      new Paragraph({ text: `Empresa: ${projectInfo.empresa}` }),
+      new Paragraph({ text: `Coordenador: ${projectInfo.coordenador}` }),
+      new Paragraph({ text: `Responsável: ${projectInfo.responsavel}` }),
+      new Paragraph({ text: `Observações: ${projectInfo.observacoes}` }),
+      new Paragraph({ text: '', spacing: { after: 400 } })
+    );
+
+    // Seção 2: NOVO - Detalhamento por Rubrica
+    sections.push(
+      new Paragraph({
+        text: 'DETALHAMENTO POR RUBRICA',
+        heading: HeadingLevel.HEADING_1,
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 400, after: 200 }
       })
-    ];
-    sections.push(new Paragraph({ text: "COMPOSIÇÃO DOS CUSTOS", heading: HeadingLevel.HEADING_2 }));
-    sections.push(new Table({ rows: custosRows, width: { size: 100, type: WidthType.PERCENTAGE } }));
-    sections.push(new Paragraph({ text: "" }));
+    );
 
-    // Demonstrativo final (com Investimento)
-    
+    ['PE', 'MC', 'MP', 'ST', 'VD', 'OU'].forEach(rubrica => {
+      if (detailedItems[rubrica] && detailedItems[rubrica].length > 0) {
+        sections.push(
+          new Paragraph({
+            text: rubricaNames[rubrica],
+            heading: HeadingLevel.HEADING_2,
+            spacing: { before: 300, after: 150 }
+          })
+        );
 
-const demonstrativoRows = [];
-demonstrativoRows.push(new TableRow({
-  children: [
-    createTableCell("Descrição", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 50 }),
-    createTableCell("Valor (R$)", { bold: true, align: AlignmentType.CENTER, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 25 }),
-    createTableCell("Percentual", { bold: true, align: AlignmentType.CENTER, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 25 }),
-  ], tableHeader: true
-}));
+        const itemRows = detailedItems[rubrica].map(item => 
+          new TableRow({
+            children: [
+              new TableCell({
+                children: [new Paragraph({ text: item.descricao })],
+                width: { size: 70, type: WidthType.PERCENTAGE }
+              }),
+              new TableCell({
+                children: [new Paragraph({ 
+                  text: formatCurrency(item.custo),
+                  alignment: AlignmentType.RIGHT
+                })],
+                width: { size: 30, type: WidthType.PERCENTAGE }
+              })
+            ]
+          })
+        );
 
-demonstrativoRows.push(new TableRow({ children: [
-  createTableCell("Custo Total Parcial"),
-  createTableCell(formatCurrency(finalBudget.custoTotalParcial), { align: AlignmentType.RIGHT }),
-  createTableCell(formatPercent(finalBudget.custoTotalParcial / finalBudget.valorBruto), { align: AlignmentType.RIGHT })
-]}));
+        const total = detailedItems[rubrica].reduce((sum, item) => sum + item.custo, 0);
 
-demonstrativoRows.push(new TableRow({ children: [
-  createTableCell("Fundo de Reserva"),
-  createTableCell(formatCurrency(finalBudget.fundoReserva), { align: AlignmentType.RIGHT }),
-  createTableCell(formatPercent(finalBudget.fundoReserva / finalBudget.valorBruto), { align: AlignmentType.RIGHT })
-]}));
+        const detailTable = new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows: [
+            new TableRow({
+              children: [
+                new TableCell({
+                  children: [new Paragraph({ text: 'Descrição', bold: true })],
+                  shading: { fill: 'D9E2F3' }
+                }),
+                new TableCell({
+                  children: [new Paragraph({ text: 'Valor (R$)', bold: true, alignment: AlignmentType.RIGHT })],
+                  shading: { fill: 'D9E2F3' }
+                })
+              ]
+            }),
+            ...itemRows,
+            new TableRow({
+              children: [
+                new TableCell({
+                  children: [new Paragraph({ text: 'SUBTOTAL', bold: true })],
+                  shading: { fill: 'F2F2F2' }
+                }),
+                new TableCell({
+                  children: [new Paragraph({ 
+                    text: formatCurrency(total),
+                    bold: true,
+                    alignment: AlignmentType.RIGHT
+                  })],
+                  shading: { fill: 'F2F2F2' }
+                })
+              ]
+            })
+          ]
+        });
 
-demonstrativoRows.push(new TableRow({ children: [
-  createTableCell("Investimento"),
-  createTableCell(formatCurrency(finalBudget.fundoInvestimentos), { align: AlignmentType.RIGHT }),
-  createTableCell(formatPercent(finalBudget.fundoInvestimentos / finalBudget.valorBruto), { align: AlignmentType.RIGHT })
-]}));
+        sections.push(detailTable, new Paragraph({ text: '' }));
+      }
+    });
 
-demonstrativoRows.push(new TableRow({ children: [
-  createTableCell("Lucro"),
-  createTableCell(formatCurrency(finalBudget.lucroContabil), { align: AlignmentType.RIGHT }),
-  createTableCell(formatPercent(finalBudget.lucroContabil / finalBudget.valorBruto), { align: AlignmentType.RIGHT })
-]}));
+    // Seção 3: Síntese de Custos
+    sections.push(
+      new Paragraph({
+        text: 'SÍNTESE DE CUSTOS POR RUBRICA',
+        heading: HeadingLevel.HEADING_1,
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 400, after: 200 }
+      })
+    );
 
-demonstrativoRows.push(new TableRow({ children: [
-  createTableCell("Receita Líquida", { bold: true }),
-  createTableCell(formatCurrency(finalBudget.receitaLiquida), { align: AlignmentType.RIGHT, bold: true }),
-  createTableCell(formatPercent(finalBudget.receitaLiquida / finalBudget.valorBruto), { align: AlignmentType.RIGHT, bold: true })
-]}));
+    const resumoTable = new Table({
+      width: { size: 100, type: WidthType.PERCENTAGE },
+      rows: [
+        new TableRow({
+          children: [
+            new TableCell({
+              children: [new Paragraph({ text: 'Rubrica', bold: true })],
+              shading: { fill: 'D9E2F3' }
+            }),
+            new TableCell({
+              children: [new Paragraph({ text: 'Valor (R$)', bold: true, alignment: AlignmentType.RIGHT })],
+              shading: { fill: 'D9E2F3' }
+            })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph('Pessoal (PE)')] }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(calculatedBudget.resumo.totalPE), alignment: AlignmentType.RIGHT })] })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph('Material de Consumo (MC)')] }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(calculatedBudget.resumo.totalMC), alignment: AlignmentType.RIGHT })] })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph('Material Permanente (MP)')] }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(calculatedBudget.resumo.totalMP), alignment: AlignmentType.RIGHT })] })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph('Serviços de Terceiros (ST)')] }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(calculatedBudget.resumo.totalST), alignment: AlignmentType.RIGHT })] })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph('Viagens e Diárias (VD)')] }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(calculatedBudget.resumo.totalVD), alignment: AlignmentType.RIGHT })] })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph('Outros (OU)')] }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(calculatedBudget.resumo.totalOU), alignment: AlignmentType.RIGHT })] })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({
+              children: [new Paragraph({ text: 'CUSTO TOTAL PARCIAL', bold: true })],
+              shading: { fill: 'F2F2F2' }
+            }),
+            new TableCell({
+              children: [new Paragraph({ 
+                text: formatCurrency(calculatedBudget.resumo.total),
+                bold: true,
+                alignment: AlignmentType.RIGHT
+              })],
+              shading: { fill: 'F2F2F2' }
+            })
+          ]
+        })
+      ]
+    });
 
-demonstrativoRows.push(new TableRow({ children: [
-  createTableCell("SUBTOTAL", { bold: true, shading: { type: ShadingType.SOLID, fill: subtotalColor } }),
-  createTableCell(formatCurrency(finalBudget.subtotalGeral), { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: subtotalColor } }),
-  createTableCell(formatPercent(finalBudget.subtotalGeral / finalBudget.valorBruto), { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: subtotalColor } }),
-]}));
+    sections.push(resumoTable, new Paragraph({ text: '' }));
 
-demonstrativoRows.push(new TableRow({ children: [
-  createTableCell("Taxa Incubação/UFPR", { color: redColor }),
-  createTableCell(formatCurrency(finalBudget.taxaIncubacaoLiquida), { align: AlignmentType.RIGHT, color: redColor }),
-  createTableCell(formatPercent(finalBudget.taxaIncubacaoLiquida / finalBudget.valorBruto), { align: AlignmentType.RIGHT, color: redColor })
-]}));
+    // Seção 4: Demonstrativo Final
+    sections.push(
+      new Paragraph({
+        text: 'DEMONSTRATIVO FINANCEIRO FINAL',
+        heading: HeadingLevel.HEADING_1,
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 400, after: 200 }
+      })
+    );
 
-demonstrativoRows.push(new TableRow({ children: [
-  createTableCell("Impostos Legais", { color: redColor }),
-  createTableCell(formatCurrency(finalBudget.impostosGov), { align: AlignmentType.RIGHT, color: redColor }),
-  createTableCell(formatPercent(finalBudget.impostosGov / finalBudget.valorBruto), { align: AlignmentType.RIGHT, color: redColor })
-]}));
+    const finalTable = new Table({
+      width: { size: 100, type: WidthType.PERCENTAGE },
+      rows: [
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph({ text: 'Descrição', bold: true })], shading: { fill: 'D9E2F3' } }),
+            new TableCell({ children: [new Paragraph({ text: 'Valor (R$)', bold: true, alignment: AlignmentType.RIGHT })], shading: { fill: 'D9E2F3' } }),
+            new TableCell({ children: [new Paragraph({ text: 'Percentual (%)', bold: true, alignment: AlignmentType.RIGHT })], shading: { fill: 'D9E2F3' } })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph('Custo Total Parcial')] }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(finalBudget.custoTotalParcial), alignment: AlignmentType.RIGHT })] }),
+            new TableCell({ children: [new Paragraph({ text: formatPercent(finalBudget.custoTotalParcial / finalBudget.valorBruto), alignment: AlignmentType.RIGHT })] })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph('Fundo de Reserva')] }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(finalBudget.fundoReserva), alignment: AlignmentType.RIGHT })] }),
+            new TableCell({ children: [new Paragraph({ text: formatPercent(finalBudget.fundoReserva / finalBudget.valorBruto), alignment: AlignmentType.RIGHT })] })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph('Investimento')] }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(finalBudget.fundoInvestimentos), alignment: AlignmentType.RIGHT })] }),
+            new TableCell({ children: [new Paragraph({ text: formatPercent(finalBudget.fundoInvestimentos / finalBudget.valorBruto), alignment: AlignmentType.RIGHT })] })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph('Lucro')] }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(finalBudget.lucroContabil), alignment: AlignmentType.RIGHT })] }),
+            new TableCell({ children: [new Paragraph({ text: formatPercent(finalBudget.lucroContabil / finalBudget.valorBruto), alignment: AlignmentType.RIGHT })] })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph({ text: 'Receita Líquida', bold: true })], shading: { fill: 'F2F2F2' } }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(finalBudget.receitaLiquida), bold: true, alignment: AlignmentType.RIGHT })], shading: { fill: 'F2F2F2' } }),
+            new TableCell({ children: [new Paragraph({ text: formatPercent(finalBudget.receitaLiquida / finalBudget.valorBruto), bold: true, alignment: AlignmentType.RIGHT })], shading: { fill: 'F2F2F2' } })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph({ text: 'SUBTOTAL', bold: true })], shading: { fill: 'D6EAF8' } }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(finalBudget.subtotalGeral), bold: true, alignment: AlignmentType.RIGHT })], shading: { fill: 'D6EAF8' } }),
+            new TableCell({ children: [new Paragraph({ text: formatPercent(finalBudget.subtotalGeral / finalBudget.valorBruto), bold: true, alignment: AlignmentType.RIGHT })], shading: { fill: 'D6EAF8' } })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph('Taxa de Incubação/UFPR')] }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(finalBudget.taxaIncubacaoLiquida), alignment: AlignmentType.RIGHT })] }),
+            new TableCell({ children: [new Paragraph({ text: formatPercent(finalBudget.taxaIncubacaoLiquida / finalBudget.valorBruto), alignment: AlignmentType.RIGHT })] })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph('Impostos Legais')] }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(finalBudget.impostosGov), alignment: AlignmentType.RIGHT })] }),
+            new TableCell({ children: [new Paragraph({ text: formatPercent(finalBudget.impostosGov / finalBudget.valorBruto), alignment: AlignmentType.RIGHT })] })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph({ text: 'Impostos e Taxas Totais', bold: true })], shading: { fill: 'F2F2F2' } }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(finalBudget.impostosTotais), bold: true, alignment: AlignmentType.RIGHT })], shading: { fill: 'F2F2F2' } }),
+            new TableCell({ children: [new Paragraph({ text: formatPercent(finalBudget.impostosTotais / finalBudget.valorBruto), bold: true, alignment: AlignmentType.RIGHT })], shading: { fill: 'F2F2F2' } })
+          ]
+        }),
+        new TableRow({
+          children: [
+            new TableCell({ children: [new Paragraph({ text: 'CUSTO TOTAL FINAL', bold: true })], shading: { fill: 'D6EAF8' } }),
+            new TableCell({ children: [new Paragraph({ text: formatCurrency(finalBudget.custoTotalFinal), bold: true, alignment: AlignmentType.RIGHT })], shading: { fill: 'D6EAF8' } }),
+            new TableCell({ children: [new Paragraph({ text: '100,00%', bold: true, alignment: AlignmentType.RIGHT })], shading: { fill: 'D6EAF8' } })
+          ]
+        })
+      ]
+    });
 
-demonstrativoRows.push(new TableRow({ children: [
-  createTableCell("Impostos e Taxas Totais", { bold: true, color: redColor }),
-  createTableCell(formatCurrency(finalBudget.impostosTotais), { align: AlignmentType.RIGHT, bold: true, color: redColor }),
-  createTableCell(formatPercent(finalBudget.impostosTotais / finalBudget.valorBruto), { align: AlignmentType.RIGHT, bold: true, color: redColor })
-]}));
-
-demonstrativoRows.push(new TableRow({ children: [
-  createTableCell("TOTALIZAÇÃO ORÇAMENTÁRIA (Subtotal + Impostos/Taxas)", { bold: true }),
-  createTableCell(formatCurrency(finalBudget.subtotalGeral + finalBudget.impostosTotais), { bold: true, align: AlignmentType.RIGHT }),
-  createTableCell("100,00%", { bold: true, align: AlignmentType.RIGHT }),
-]}));
-
-demonstrativoRows.push(new TableRow({ children: [
-  createTableCell("CUSTO TOTAL FINAL", { bold: true, shading: { type: ShadingType.SOLID, fill: totalColor } }),
-  createTableCell(formatCurrency(finalBudget.custoTotalFinal), { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: totalColor } }),
-  createTableCell("100,00%", { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: totalColor } }),
-]}));
-
-
-    sections.push(new Paragraph({ text: "DEMONSTRATIVO FINAL", heading: HeadingLevel.HEADING_2 }));
-    sections.push(new Table({ rows: demonstrativoRows, width: { size: 100, type: WidthType.PERCENTAGE } }));
-    // PARÂMETROS FINANCEIROS (espelhando o painel "Custos Operacionais" do app)
-    const paramsRows = [];
-    paramsRows.push(new TableRow({
-      children: [
-        createTableCell("Parâmetro", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 40 }),
-        createTableCell("Percentual", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 20, align: AlignmentType.CENTER }),
-        createTableCell("Base de Cálculo", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 20, align: AlignmentType.CENTER }),
-        createTableCell("Valor (R$)", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 20, align: AlignmentType.CENTER }),
-      ], tableHeader: true
-    }));
-
-    paramsRows.push(new TableRow({ children: [
-      createTableCell("Fundo de Reserva"),
-      createTableCell(formatPercent((financialInputs.reserva || 0)/100), { align: AlignmentType.RIGHT }),
-      createTableCell("Custo Total Parcial", { align: AlignmentType.CENTER }),
-      createTableCell(formatCurrency(finalBudget.fundoReserva), { align: AlignmentType.RIGHT }),
-    ]}));
-
-    paramsRows.push(new TableRow({ children: [
-      createTableCell("Investimento"),
-      createTableCell(formatPercent((financialInputs.investimentos || 0)/100), { align: AlignmentType.RIGHT }),
-      createTableCell("Custo Total Parcial", { align: AlignmentType.CENTER }),
-      createTableCell(formatCurrency(finalBudget.fundoInvestimentos), { align: AlignmentType.RIGHT }),
-    ]}));
-
-    paramsRows.push(new TableRow({ children: [
-      createTableCell("Lucro"),
-      createTableCell(formatPercent((financialInputs.lucro || 0)/100), { align: AlignmentType.RIGHT }),
-      createTableCell("Custo Total Parcial", { align: AlignmentType.CENTER }),
-      createTableCell(formatCurrency(finalBudget.lucroContabil), { align: AlignmentType.RIGHT }),
-    ]}));
-
-    paramsRows.push(new TableRow({ children: [
-      createTableCell("Taxa Incubação/UFPR"),
-      createTableCell(formatPercent((financialInputs.incubacao || 0)/100), { align: AlignmentType.RIGHT }),
-      createTableCell("Valor Bruto", { align: AlignmentType.CENTER }),
-      createTableCell(formatCurrency(finalBudget.taxaIncubacaoLiquida), { align: AlignmentType.RIGHT }),
-    ]}));
-
-    paramsRows.push(new TableRow({ children: [
-      createTableCell("Impostos Legais"),
-      createTableCell(formatPercent((financialInputs.impostos || 0)/100), { align: AlignmentType.RIGHT }),
-      createTableCell("Valor Bruto", { align: AlignmentType.CENTER }),
-      createTableCell(formatCurrency(finalBudget.impostosGov), { align: AlignmentType.RIGHT }),
-    ]}));
-
-    paramsRows.push(new TableRow({ children: [
-      createTableCell("Impostos e Taxas Totais", { bold: true }),
-      createTableCell("", { align: AlignmentType.RIGHT }),
-      createTableCell("Valor Bruto", { align: AlignmentType.CENTER }),
-      createTableCell(formatCurrency(finalBudget.impostosTotais), { align: AlignmentType.RIGHT, bold: true }),
-    ]}));
-
-    paramsRows.push(new TableRow({ children: [
-      createTableCell("Gross-up Composto", { bold: true }),
-      createTableCell(`${(((finalBudget.valorBruto - finalBudget.subtotalGeral) / finalBudget.subtotalGeral) * 100).toFixed(2).replace('.', ',')}%`, { align: AlignmentType.RIGHT, bold: true }),
-      createTableCell("—", { align: AlignmentType.CENTER }),
-      createTableCell("—", { align: AlignmentType.CENTER }),
-    ]}));
-
-    sections.push(new Paragraph({ text: "PARÂMETROS FINANCEIROS", heading: HeadingLevel.HEADING_2 }));
-    sections.push(new Table({ rows: paramsRows, width: { size: 100, type: WidthType.PERCENTAGE } }));
-
-    // PARÂMETROS FINANCEIROS (espelha o painel de Custos Operacionais do app)
-    
-
-    sections.push(new Paragraph({ text: "PARÂMETROS FINANCEIROS", heading: HeadingLevel.HEADING_2 }));
-    sections.push(new Table({ rows: [
-      new TableRow({
-        children: [
-          createTableCell("Parâmetro", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 40 }),
-          createTableCell("Percentual", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 20, align: AlignmentType.CENTER }),
-          createTableCell("Base de Cálculo", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 20, align: AlignmentType.CENTER }),
-          createTableCell("Valor (R$)", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 20, align: AlignmentType.CENTER }),
-        ], tableHeader: true
-      }),
-      // líquidos (% do custo parcial)
-      new TableRow({ children: [
-        createTableCell("Fundo de Reserva"),
-        createTableCell(formatPercent((financialInputs.reserva || 0)/100), { align: AlignmentType.RIGHT }),
-        createTableCell("Custo Total Parcial", { align: AlignmentType.CENTER }),
-        createTableCell(formatCurrency(finalBudget.fundoReserva), { align: AlignmentType.RIGHT }),
-      ]}),
-      new TableRow({ children: [
-        createTableCell("Investimento"),
-        createTableCell(formatPercent((financialInputs.investimentos || 0)/100), { align: AlignmentType.RIGHT }),
-        createTableCell("Custo Total Parcial", { align: AlignmentType.CENTER }),
-        createTableCell(formatCurrency(finalBudget.fundoInvestimentos), { align: AlignmentType.RIGHT }),
-      ]}),
-      new TableRow({ children: [
-        createTableCell("Lucro"),
-        createTableCell(formatPercent((financialInputs.lucro || 0)/100), { align: AlignmentType.RIGHT }),
-        createTableCell("Custo Total Parcial", { align: AlignmentType.CENTER }),
-        createTableCell(formatCurrency(finalBudget.lucroContabil), { align: AlignmentType.RIGHT }),
-      ]}),
-      // taxas sobre o bruto
-      new TableRow({ children: [
-        createTableCell("Taxa Incubação/UFPR"),
-        createTableCell(formatPercent((financialInputs.incubacao || 0)/100), { align: AlignmentType.RIGHT }),
-        createTableCell("Valor Bruto", { align: AlignmentType.CENTER }),
-        createTableCell(formatCurrency(finalBudget.taxaIncubacaoLiquida), { align: AlignmentType.RIGHT }),
-      ]}),
-      new TableRow({ children: [
-        createTableCell("Impostos Legais"),
-        createTableCell(formatPercent((financialInputs.impostos || 0)/100), { align: AlignmentType.RIGHT }),
-        createTableCell("Valor Bruto", { align: AlignmentType.CENTER }),
-        createTableCell(formatCurrency(finalBudget.impostosGov), { align: AlignmentType.RIGHT }),
-      ]}),
-      new TableRow({ children: [
-        createTableCell("Impostos e Taxas Totais", { bold: true }),
-        createTableCell("", { align: AlignmentType.RIGHT }),
-        createTableCell("Valor Bruto", { align: AlignmentType.CENTER }),
-        createTableCell(formatCurrency(finalBudget.impostosTotais), { align: AlignmentType.RIGHT, bold: true }),
-      ]}),
-      new TableRow({ children: [
-        createTableCell("Gross-up Composto", { bold: true }),
-        createTableCell(`${(((finalBudget.valorBruto - finalBudget.subtotalGeral) / finalBudget.subtotalGeral) * 100).toFixed(2).replace('.', ',')}%`, { align: AlignmentType.RIGHT, bold: true }),
-        createTableCell("—", { align: AlignmentType.CENTER }),
-        createTableCell("—", { align: AlignmentType.CENTER }),
-      ]}),
-    ], width: { size: 100, type: WidthType.PERCENTAGE } }));
-    
+    sections.push(finalTable);
 
     const doc = new Document({
       sections: [{
-        properties: { page: { margin: { top: 720, right: 720, bottom: 720, left: 720 } } },
-        children: sections,
-      }],
+        properties: {},
+        children: sections
+      }]
     });
 
-    Packer.toBlob(doc).then(blob => {
-      const fileName = `Orcamento_ATGC_${projectInfo.numeroOrcamento || 'SemNumero'}_Relatorio.docx`;
-      saveAs(blob, fileName);
-    });
+    const blob = await Packer.toBlob(doc);
+    saveAs(blob, `Orcamento_${projectInfo.numeroOrcamento || 'ATGC'}.docx`);
   };
 
-  // ======= Inputs financeiros =======
-  const handleFinancialInputChange = (e) => {
-    const { name, value } = e.target;
-    let numericValue = parseFloat(value);
-    if (isNaN(numericValue) || numericValue < 0) numericValue = 0;
-    if (numericValue > 99.99) numericValue = 99.99;
-    setFinancialInputs(prev => ({ ...prev, [name]: numericValue }));
-  };
-
-  // ======= UI =======
+  // ======= RENDERIZAÇÃO =======
   return (
-    <div className="min-h-screen bg-gray-50 py-8 px-4" style={{zoom: '125%'}}>
-      <div className="flex flex-col md:flex-row items-center justify-center mb-8 max-w-5xl mx-auto">
-        <div className="flex items-center space-x-6">
-          <div className="flex-shrink-0">
-            <img
-              src="/ATGC_final.png"
-              alt="ATGC Logo"
-              className="h-16 md:h-20 w-auto object-contain"
-              onError={(e) => { e.target.style.display = 'none'; console.log('Logo não encontrada. Certifique-se de que ATGC_final.png está na pasta public/'); }}
-            />
-          </div>
-          <div className="text-center md:text-left">
-            <h1 className="text-2xl md:text-3xl font-bold text-gray-900 mb-2">Aplicativo de Geração de Orçamentos</h1>
-            <p className="text-lg md:text-xl text-gray-600">ATGC – Genética Ambiental Ltda</p>
-          </div>
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 p-8">
+      <div className="max-w-7xl mx-auto">
+        <div className="text-center mb-12">
+          <h1 className="text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-blue-600 to-indigo-600 mb-4">
+            Gerador de Orçamentos ATGC
+          </h1>
+          <p className="text-gray-600 text-lg">Sistema integrado de gestão orçamentária</p>
         </div>
-      </div>
 
-      {loading && (
-        <div className="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl p-8 text-center shadow-2xl border border-blue-100">
-            <div className="animate-spin rounded-full h-16 w-16 border-4 border-blue-100 border-t-blue-600 mx-auto mb-6"></div>
-            <p className="text-xl font-semibold text-gray-800 mb-2">Processando dados...</p>
-            <p className="text-sm text-gray-600">Aguarde um momento</p>
-          </div>
-        </div>
-      )}
-
-      {currentStep === 'upload' && (
-        <div className="max-w-5xl mx-auto p-10 bg-white/80 backdrop-blur-sm rounded-3xl shadow-xl border border-white/50">
-          <div className="text-center mb-8">
-            <Upload className="w-16 h-16 mx-auto mb-4 text-blue-600" />
-            <h2 className="text-3xl font-bold text-gray-800 mb-2">Upload do Arquivo de Custos</h2>
-            <p className="text-gray-600">Envie o arquivo Custos.xlsx para gerar o orçamento</p>
-          </div>
-
-          <div className="max-w-md mx-auto">
-            <label className="block text-sm font-semibold text-gray-700 mb-4">Arquivo Custos.xlsx *</label>
-            <input
-              type="file"
-              accept=".xlsx,.xls"
-              onChange={(e) => e.target.files[0] && handleFileUpload(e.target.files[0])}
-              id="custosUpload"
-              className="hidden"
-            />
-            <label
-              htmlFor="custosUpload"
-              className={`flex items-center justify-center w-full p-8 border-2 border-dashed rounded-xl cursor-pointer transition-all duration-200 ${
-                uploadedFile ? 'border-emerald-400 bg-emerald-50 text-emerald-700' : 'border-gray-300 hover:border-blue-400 hover:bg-blue-50'
-              }`}
-            >
-              {uploadedFile ? (
-                <>
-                  <CheckCircle className="w-6 h-6 mr-3" />
-                  <span className="font-semibold">✓ Custos.xlsx Carregado</span>
-                </>
-              ) : (
-                <>
-                  <FileSpreadsheet className="w-6 h-6 mr-3 text-gray-500" />
-                  <span>Clique para enviar Custos.xlsx</span>
-                </>
-              )}
-            </label>
-          </div>
-
-          <div className="flex justify-center mt-10">
-            <button
-              onClick={() => setCurrentStep('projectInfo')}
-              disabled={!uploadedFile}
-              className={`flex items-center px-8 py-3 rounded-xl font-semibold transition-all duration-200 ${
-                uploadedFile
-                  ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-lg'
-                  : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-              }`}
-            >
-              Continuar <ArrowRight className="w-5 h-5 ml-2" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {currentStep === 'projectInfo' && (
-        <div className="max-w-6xl mx-auto p-10 bg-white rounded-2xl shadow-xl">
-          <div className="text-center mb-8">
-            <FileText className="w-16 h-16 mx-auto mb-4 text-blue-600" />
-            <h2 className="text-3xl font-bold text-gray-800 mb-2">Informações do Projeto</h2>
-            <p className="text-gray-600">Preencha os dados básicos do orçamento</p>
-          </div>
-
-          <div className="grid md:grid-cols-2 gap-6 mb-8">
-            <input
-              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all duration-200"
-              type="text"
-              value={projectInfo.numeroOrcamento}
-              onChange={(e) => setProjectInfo(prev => ({...prev, numeroOrcamento: e.target.value}))}
-              placeholder="Número do Orçamento *"
-              required
-            />
-            <input
-              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all duration-200"
-              type="text"
-              value={projectInfo.nome}
-              onChange={(e) => setProjectInfo(prev => ({...prev, nome: e.target.value}))}
-              placeholder="Nome do Projeto *"
-              required
-            />
-            <input
-              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all duration-200"
-              type="text"
-              value={projectInfo.empresa}
-              onChange={(e) => setProjectInfo(prev => ({...prev, empresa: e.target.value}))}
-              placeholder="Empresa Solicitante *"
-              required
-            />
-            <input
-              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all duration-200"
-              type="text"
-              value={projectInfo.coordenador}
-              onChange={(e) => setProjectInfo(prev => ({...prev, coordenador: e.target.value}))}
-              placeholder="Coordenador ATGC"
-            />
-            <input
-              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all duration-200"
-              type="text"
-              value={projectInfo.responsavel}
-              onChange={(e) => setProjectInfo(prev => ({...prev, responsavel: e.target.value}))}
-              placeholder="Responsável da Empresa"
-            />
-            <textarea
-              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all duration-200 md:col-span-2"
-              rows="4"
-              value={projectInfo.observacoes}
-              onChange={(e) => setProjectInfo(prev => ({...prev, observacoes: e.target.value}))}
-              placeholder="Observações adicionais"
-            ></textarea>
-          </div>
-
-          <div className="flex justify-between mt-10">
-            <button
-              onClick={() => setCurrentStep('upload')}
-              className="flex items-center px-6 py-3 border-2 border-gray-300 text-gray-700 rounded-xl hover:bg-gray-50 transition-all duration-200 font-semibold"
-            >
-              ← Voltar
-            </button>
-            <button
-              onClick={calculateBudget}
-              disabled={!projectInfo.numeroOrcamento || !projectInfo.nome || !projectInfo.empresa}
-              className={`flex items-center px-8 py-3 rounded-xl font-semibold transition-all duration-200 ${
-                projectInfo.numeroOrcamento && projectInfo.nome && projectInfo.empresa
-                  ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-lg'
-                  : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-              }`}
-            >
-              <Calculator className="w-5 h-5 mr-2" />
-              Calcular Orçamento
-            </button>
-          </div>
-        </div>
-      )}
-
-      {currentStep === 'results' && calculatedBudget && (
-        <div className="max-w-7xl mx-auto space-y-8">
-          <div className="bg-white rounded-2xl shadow-lg overflow-hidden border border-gray-200">
-            <div className="bg-gradient-to-r from-blue-600 to-indigo-700 p-6">
-              <div className="flex justify-between items-center text-white">
-                <div>
-                  <h2 className="text-2xl font-bold">Orçamento #{projectInfo.numeroOrcamento}</h2>
-                  <p className="opacity-80">{projectInfo.nome}</p>
-                  <p className="text-sm opacity-70">{projectInfo.empresa}</p>
+        {/* Indicador de progresso */}
+        <div className="mb-12">
+          <div className="flex items-center justify-center space-x-4">
+            {[
+              { id: 'upload', label: 'Upload', icon: Upload },
+              { id: 'info', label: 'Informações', icon: FileText },
+              { id: 'details', label: 'Detalhamento', icon: List },
+              { id: 'costs', label: 'Custos', icon: Calculator }
+            ].map((step, index, array) => (
+              <React.Fragment key={step.id}>
+                <div className={`flex flex-col items-center ${
+                  currentStep === step.id ? 'scale-110' : ''
+                } transition-transform duration-200`}>
+                  <div className={`w-14 h-14 rounded-full flex items-center justify-center mb-2 shadow-lg ${
+                    currentStep === step.id
+                      ? 'bg-gradient-to-r from-blue-500 to-indigo-600 text-white'
+                      : calculatedBudget || ['upload', 'info'].includes(step.id)
+                      ? 'bg-green-500 text-white'
+                      : 'bg-gray-300 text-gray-600'
+                  }`}>
+                    <step.icon className="w-6 h-6" />
+                  </div>
+                  <span className={`text-sm font-medium ${
+                    currentStep === step.id ? 'text-indigo-700' : 'text-gray-600'
+                  }`}>
+                    {step.label}
+                  </span>
                 </div>
-                <div className="text-right">
-                  <p className="font-semibold">VALOR TOTAL FINAL</p>
-                  <p className="text-4xl font-bold">{finalBudget ? formatCurrency(finalBudget.custoTotalFinal) : 'Calculando...'}</p>
+                {index < array.length - 1 && (
+                  <ArrowRight className={`w-6 h-6 ${
+                    calculatedBudget || index === 0 ? 'text-green-500' : 'text-gray-400'
+                  }`} />
+                )}
+              </React.Fragment>
+            ))}
+          </div>
+        </div>
+
+        {/* ETAPA 1: Upload */}
+        {currentStep === 'upload' && (
+          <div className="bg-white rounded-2xl shadow-xl p-8 border border-gray-200">
+            <h2 className="text-2xl font-bold text-gray-800 mb-6 flex items-center">
+              <Upload className="w-6 h-6 mr-3 text-blue-600" />
+              Upload da Planilha de Custos
+            </h2>
+            <div className="border-2 border-dashed border-blue-300 rounded-xl p-12 text-center hover:border-blue-500 transition-colors duration-200 bg-blue-50">
+              <input
+                type="file"
+                accept=".xlsx,.xls"
+                onChange={(e) => {
+                  if (e.target.files?.[0]) handleFileUpload(e.target.files[0]);
+                }}
+                className="hidden"
+                id="file-upload"
+              />
+              <label
+                htmlFor="file-upload"
+                className="cursor-pointer flex flex-col items-center"
+              >
+                <FileSpreadsheet className="w-16 h-16 text-blue-500 mb-4" />
+                <p className="text-lg font-semibold text-gray-700 mb-2">
+                  Clique para selecionar a planilha
+                </p>
+                <p className="text-sm text-gray-500">Formatos aceitos: .xlsx, .xls</p>
+              </label>
+            </div>
+            {uploadedFile && (
+              <div className="mt-6 p-4 bg-green-50 border border-green-200 rounded-lg">
+                <div className="flex items-center text-green-700">
+                  <CheckCircle className="w-5 h-5 mr-2" />
+                  <span className="font-medium">Arquivo carregado com sucesso!</span>
                 </div>
+                <button
+                  onClick={() => setCurrentStep('info')}
+                  className="mt-4 w-full bg-gradient-to-r from-blue-500 to-indigo-600 text-white py-3 rounded-lg font-semibold hover:shadow-lg transform hover:-translate-y-1 transition-all duration-200"
+                >
+                  Continuar para Informações do Projeto
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ETAPA 2: Informações do Projeto */}
+        {currentStep === 'info' && (
+          <div className="bg-white rounded-2xl shadow-xl p-8 border border-gray-200">
+            <h2 className="text-2xl font-bold text-gray-800 mb-6 flex items-center">
+              <FileText className="w-6 h-6 mr-3 text-indigo-600" />
+              Informações do Projeto
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {[
+                { key: 'numeroOrcamento', label: 'Número do Orçamento', type: 'text' },
+                { key: 'nome', label: 'Nome do Projeto', type: 'text' },
+                { key: 'empresa', label: 'Empresa', type: 'text' },
+                { key: 'coordenador', label: 'Coordenador', type: 'text' },
+                { key: 'responsavel', label: 'Responsável pela Elaboração', type: 'text' }
+              ].map(field => (
+                <div key={field.key}>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    {field.label}
+                  </label>
+                  <input
+                    type={field.type}
+                    value={projectInfo[field.key]}
+                    onChange={(e) => setProjectInfo({ ...projectInfo, [field.key]: e.target.value })}
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                  />
+                </div>
+              ))}
+              <div className="md:col-span-2">
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Observações
+                </label>
+                <textarea
+                  value={projectInfo.observacoes}
+                  onChange={(e) => setProjectInfo({ ...projectInfo, observacoes: e.target.value })}
+                  rows={4}
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                />
               </div>
             </div>
-          </div>
-
-          {validationError && (
-            <div className="bg-red-50 border-l-4 border-red-400 p-4 rounded-r-xl">
-              <div className="flex items-center">
-                <AlertTriangle className="w-6 h-6 text-red-400 mr-3" />
-                <p className="text-red-700 font-semibold">{validationError}</p>
-              </div>
+            <div className="flex gap-4 mt-8">
+              <button
+                onClick={() => setCurrentStep('upload')}
+                className="flex-1 bg-gray-500 text-white py-3 rounded-lg font-semibold hover:bg-gray-600 transition-colors duration-200"
+              >
+                Voltar
+              </button>
+              <button
+                onClick={() => {
+                  calculateBudget();
+                  setCurrentStep('details');
+                }}
+                className="flex-1 bg-gradient-to-r from-blue-500 to-indigo-600 text-white py-3 rounded-lg font-semibold hover:shadow-lg transform hover:-translate-y-1 transition-all duration-200"
+              >
+                Calcular e Ver Detalhamento
+              </button>
             </div>
-          )}
+          </div>
+        )}
 
-          {calculatedBudget.detalhamento.custos.subtotal > 0 && (
-            <div className="bg-white rounded-2xl shadow-lg p-6 border border-gray-200 max-w-4xl mx-auto">
-              <h2 className="text-xl font-bold text-gray-800 mb-4 text-center">Síntese dos Custos do Projeto</h2>
-              <div className="overflow-hidden rounded-lg border border-gray-200 mb-6">
+        {/* ETAPA 3: NOVA - Detalhamento por Rubrica */}
+        {currentStep === 'details' && detailedItems && (
+          <div className="space-y-6">
+            <div className="bg-white rounded-2xl shadow-xl p-8 border border-gray-200">
+              <h2 className="text-2xl font-bold text-gray-800 mb-6 flex items-center">
+                <List className="w-6 h-6 mr-3 text-indigo-600" />
+                Detalhamento por Rubrica
+              </h2>
+
+              {['PE', 'MC', 'MP', 'ST', 'VD', 'OU'].map(rubrica => {
+                const rubricaNames = {
+                  PE: 'Pessoal',
+                  MC: 'Material de Consumo',
+                  MP: 'Material Permanente',
+                  ST: 'Serviços de Terceiros',
+                  VD: 'Viagens e Diárias',
+                  OU: 'Outros'
+                };
+
+                const items = detailedItems[rubrica] || [];
+                if (items.length === 0) return null;
+
+                const total = items.reduce((sum, item) => sum + item.custo, 0);
+
+                return (
+                  <div key={rubrica} className="mb-8">
+                    <h3 className="text-xl font-bold text-gray-800 mb-4 pb-2 border-b-2 border-indigo-200">
+                      {rubricaNames[rubrica]} ({rubrica})
+                    </h3>
+                    <div className="overflow-hidden rounded-lg border border-gray-200">
+                      <table className="w-full">
+                        <thead className="bg-gradient-to-r from-indigo-50 to-indigo-100">
+                          <tr>
+                            <th className="px-4 py-3 text-left text-sm font-semibold text-indigo-800">
+                              Descrição
+                            </th>
+                            <th className="px-4 py-3 text-right text-sm font-semibold text-indigo-800">
+                              Valor (R$)
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-200">
+                          {items.map((item, idx) => (
+                            <tr key={idx} className="hover:bg-gray-50">
+                              <td className="px-4 py-3 text-sm text-gray-700">
+                                {item.descricao}
+                              </td>
+                              <td className="px-4 py-3 text-sm text-gray-900 text-right font-medium">
+                                {formatCurrency(item.custo)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="bg-gradient-to-r from-gray-100 to-gray-200">
+                          <tr>
+                            <td className="px-4 py-3 text-sm font-bold text-gray-800">
+                              SUBTOTAL
+                            </td>
+                            <td className="px-4 py-3 text-sm font-bold text-gray-900 text-right">
+                              {formatCurrency(total)}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex gap-4">
+              <button
+                onClick={() => setCurrentStep('info')}
+                className="flex-1 bg-gray-500 text-white py-3 rounded-lg font-semibold hover:bg-gray-600 transition-colors duration-200"
+              >
+                Voltar
+              </button>
+              <button
+                onClick={() => setCurrentStep('costs')}
+                className="flex-1 bg-gradient-to-r from-blue-500 to-indigo-600 text-white py-3 rounded-lg font-semibold hover:shadow-lg transform hover:-translate-y-1 transition-all duration-200"
+              >
+                Continuar para Síntese de Custos
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ETAPA 4: Síntese de Custos (apenas totais) */}
+        {currentStep === 'costs' && calculatedBudget && (
+          <div className="space-y-8">
+            {/* Síntese por Rubrica - Apenas Totais */}
+            <div className="bg-white rounded-2xl shadow-xl p-8 border border-gray-200">
+              <h2 className="text-2xl font-bold text-gray-800 mb-6 flex items-center">
+                <Calculator className="w-6 h-6 mr-3 text-indigo-600" />
+                Síntese de Custos por Rubrica
+              </h2>
+              <div className="overflow-hidden rounded-lg border border-gray-200">
                 <table className="w-full">
-                  <thead className="bg-gradient-to-r from-blue-50 to-blue-100">
+                  <thead className="bg-gradient-to-r from-indigo-50 to-indigo-100">
                     <tr>
-                      <th className="px-3 py-2 text-center text-sm font-semibold text-blue-800">
-                        <div>Rubrica</div>
-                        <div>Orçamentária</div>
-                      </th>
-                      <th className="px-3 py-2 text-center text-sm font-semibold text-blue-800">
-                        <div>Valor</div>
-                        <div>(R$)</div>
-                      </th>
-                      <th className="px-3 py-2 text-center text-sm font-semibold text-blue-800">
-                        <div>Percentual</div>
-                        <div>(%)</div>
-                      </th>
+                      <th className="px-4 py-3 text-left text-sm font-semibold text-indigo-800">Rubrica</th>
+                      <th className="px-4 py-3 text-right text-sm font-semibold text-indigo-800">Valor (R$)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-200">
                     {[
-                      { key: 'MC', name: 'Material de Consumo', value: calculatedBudget.detalhamento.custos.MC },
-                      { key: 'MP', name: 'Material Permanente', value: calculatedBudget.detalhamento.custos.MP },
-                      { key: 'PE', name: 'Pessoal', value: calculatedBudget.detalhamento.custos.PE },
-                      { key: 'ST', name: 'Serviços de Terceiros', value: calculatedBudget.detalhamento.custos.ST },
-                      { key: 'VD', name: 'Viagens e Diárias', value: calculatedBudget.detalhamento.custos.VD },
-                      { key: 'OU', name: 'Outros', value: calculatedBudget.detalhamento.custos.OU }
-                    ].filter(item => item.value > 0).map(({ key, name, value }) => (
-                      <tr key={key} className="hover:bg-gray-50">
-                        <td className="px-3 py-2 text-sm text-gray-700 font-medium">{name}</td>
-                        <td className="px-3 py-2 text-sm text-gray-900 text-right font-medium">{formatCurrency(value)}</td>
-                        <td className="px-3 py-2 text-sm text-blue-600 text-right font-medium">
-                          {formatPercent(value / calculatedBudget.detalhamento.custos.subtotal)}
+                      { label: 'Pessoal (PE)', value: calculatedBudget.resumo.totalPE },
+                      { label: 'Material de Consumo (MC)', value: calculatedBudget.resumo.totalMC },
+                      { label: 'Material Permanente (MP)', value: calculatedBudget.resumo.totalMP },
+                      { label: 'Serviços de Terceiros (ST)', value: calculatedBudget.resumo.totalST },
+                      { label: 'Viagens e Diárias (VD)', value: calculatedBudget.resumo.totalVD },
+                      { label: 'Outros (OU)', value: calculatedBudget.resumo.totalOU }
+                    ].map((item, idx) => (
+                      <tr key={idx} className="hover:bg-gray-50">
+                        <td className="px-4 py-3 text-sm text-gray-700">{item.label}</td>
+                        <td className="px-4 py-3 text-sm text-gray-900 text-right font-medium">
+                          {formatCurrency(item.value)}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot className="bg-gradient-to-r from-blue-100 to-blue-200">
                     <tr>
-                      <td className="px-3 py-3 text-sm font-bold text-blue-800">TOTAL DOS CUSTOS</td>
-                      <td className="px-3 py-3 text-sm font-bold text-blue-900 text-right">
-                        {formatCurrency(calculatedBudget.detalhamento.custos.subtotal)}
+                      <td className="px-4 py-4 text-sm font-bold text-blue-800">CUSTO TOTAL PARCIAL</td>
+                      <td className="px-4 py-4 text-sm font-bold text-blue-900 text-right">
+                        {formatCurrency(calculatedBudget.resumo.total)}
                       </td>
-                      <td className="px-3 py-3 text-sm font-bold text-blue-800 text-right">100,00%</td>
                     </tr>
                   </tfoot>
                 </table>
               </div>
             </div>
-          )}
 
-          <div className="bg-white rounded-2xl shadow-lg p-6 border border-gray-200 max-w-4xl mx-auto">
-            <h3 className="text-lg font-bold text-gray-800 mb-4 flex items-center justify-center">
-              <DollarSign className="w-5 h-5 mr-2 text-blue-600" />
-              Custos Operacionais
-            </h3>
-            <div className="grid md:grid-cols-3 gap-4 mb-4">
-              {['impostos', 'incubacao'].map((key) => (
-                <div key={key} className="space-y-2">
-                  <label htmlFor={key} className="block text-sm font-bold text-red-700">
-                    {key === 'impostos' ? 'Impostos Legais' : 'Taxa de Incubação/UFPR'}
+            {/* Custos Operacionais */}
+            <div className="bg-white rounded-2xl shadow-xl p-8 border border-gray-200">
+              <h3 className="text-xl font-bold text-gray-800 mb-6 flex items-center">
+                <DollarSign className="w-6 h-6 mr-3 text-blue-600" />
+                Custos Operacionais
+              </h3>
+              
+              {/* Primeira Linha: Impostos Legais e Taxa de Incubação */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+                {/* Impostos Legais */}
+                <div>
+                  <label className="block text-base font-bold text-red-700 mb-3">
+                    Impostos Legais
                   </label>
-                  <div className="relative">
+                  <div className="relative bg-red-50 border-2 border-red-300 rounded-xl p-4">
                     <input
                       type="number"
-                      id={key}
-                      name={key}
-                      value={financialInputs[key]}
-                      onChange={handleFinancialInputChange}
-                      className="w-full pl-3 pr-12 py-2 border-2 border-red-200 bg-red-50 rounded-lg focus:border-red-400 focus:ring-2 focus:ring-red-100 transition-all duration-200 font-bold text-center"
-                      step="0.1"
-                      min="0"
-                      max="99.99"
+                      step="0.01"
+                      value={financialInputs.impostos}
+                      onChange={(e) => setFinancialInputs({
+                        ...financialInputs,
+                        impostos: parseFloat(e.target.value) || 0
+                      })}
+                      className="w-full text-2xl font-bold text-center bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800"
                     />
-                    <span className="absolute inset-y-0 right-0 flex items-center pr-4 text-red-600 font-bold">%</span>
+                    <span className="absolute right-6 top-1/2 transform -translate-y-1/2 text-2xl font-bold text-red-600">%</span>
                   </div>
                 </div>
-              ))}
-              {finalBudget && (
-                <div className="space-y-2">
-                  <label className="block text-sm font-bold text-green-700">Gross-up Composto (%)</label>
-                  <div className="w-full pl-3 pr-3 py-2 border-2 border-green-300 rounded-lg bg-green-100 text-green-800 font-bold text-center">
-                    {(((finalBudget.valorBruto - finalBudget.subtotalGeral) / finalBudget.subtotalGeral) * 100).toFixed(2)}%
+
+                {/* Taxa de Incubação/UFPR */}
+                <div>
+                  <label className="block text-base font-bold text-red-700 mb-3">
+                    Taxa de Incubação/UFPR
+                  </label>
+                  <div className="relative bg-red-50 border-2 border-red-300 rounded-xl p-4">
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={financialInputs.incubacao}
+                      onChange={(e) => setFinancialInputs({
+                        ...financialInputs,
+                        incubacao: parseFloat(e.target.value) || 0
+                      })}
+                      className="w-full text-2xl font-bold text-center bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800"
+                    />
+                    <span className="absolute right-6 top-1/2 transform -translate-y-1/2 text-2xl font-bold text-red-600">%</span>
                   </div>
+                </div>
+              </div>
+
+
+              {/* Segunda Linha: Gross-ups calculados automaticamente */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+                {/* Gross-up Impostos Legais */}
+                <div>
+                  <label className="block text-base font-bold text-orange-700 mb-3">
+                    Gross-up Impostos Legais (%)
+                  </label>
+                  <div className="bg-orange-50 border-2 border-orange-400 rounded-xl p-4">
+                    <div className="text-3xl font-bold text-center text-orange-700">
+                      {(() => {
+                        const t_impostos = financialInputs.impostos / 100;
+                        const grossup_impostos = t_impostos < 1 ? (t_impostos / (1 - t_impostos)) * 100 : 0;
+                        return grossup_impostos.toFixed(2);
+                      })()}%
+                    </div>
+                  </div>
+                </div>
+
+                {/* Gross-up Taxa de Incubação */}
+                <div>
+                  <label className="block text-base font-bold text-orange-700 mb-3">
+                    Gross-up Incubação (%)
+                  </label>
+                  <div className="bg-orange-50 border-2 border-orange-400 rounded-xl p-4">
+                    <div className="text-3xl font-bold text-center text-orange-700">
+                      {(() => {
+                        const t_incubacao = financialInputs.incubacao / 100;
+                        const grossup_incubacao = t_incubacao < 1 ? (t_incubacao / (1 - t_incubacao)) * 100 : 0;
+                        return grossup_incubacao.toFixed(2);
+                      })()}%
+                    </div>
+                  </div>
+                </div>
+
+                {/* Gross-up Composto Total */}
+                <div>
+                  <label className="block text-base font-bold text-orange-700 mb-3">
+                    Gross-up Composto (%)
+                  </label>
+                  <div className="bg-orange-50 border-2 border-orange-400 rounded-xl p-4">
+                    <div className="text-3xl font-bold text-center text-orange-700">
+                      {(() => {
+                        const t_impostos = financialInputs.impostos / 100;
+                        const t_incubacao = financialInputs.incubacao / 100;
+                        const soma_impostos = t_impostos + t_incubacao;
+                        const grossup_composto = soma_impostos < 1 ? (soma_impostos / (1 - soma_impostos)) * 100 : 0;
+                        return grossup_composto.toFixed(2);
+                      })()}%
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Terceira Linha: Fundo de Reserva, Fundo de Investimento e Margem de Lucro */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {/* Fundo de Reserva */}
+                <div>
+                  <label className="block text-base font-bold text-blue-700 mb-3">
+                    Fundo de Reserva
+                  </label>
+                  <div className="relative bg-blue-50 border-2 border-blue-300 rounded-xl p-4">
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={financialInputs.reserva}
+                      onChange={(e) => setFinancialInputs({
+                        ...financialInputs,
+                        reserva: parseFloat(e.target.value) || 0
+                      })}
+                      className="w-full text-2xl font-bold text-center bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800"
+                    />
+                    <span className="absolute right-6 top-1/2 transform -translate-y-1/2 text-2xl font-bold text-blue-600">%</span>
+                  </div>
+                </div>
+
+                {/* Fundo de Investimento */}
+                <div>
+                  <label className="block text-base font-bold text-blue-700 mb-3">
+                    Fundo de Investimento
+                  </label>
+                  <div className="relative bg-blue-50 border-2 border-blue-300 rounded-xl p-4">
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={financialInputs.investimentos}
+                      onChange={(e) => setFinancialInputs({
+                        ...financialInputs,
+                        investimentos: parseFloat(e.target.value) || 0
+                      })}
+                      className="w-full text-2xl font-bold text-center bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800"
+                    />
+                    <span className="absolute right-6 top-1/2 transform -translate-y-1/2 text-2xl font-bold text-blue-600">%</span>
+                  </div>
+                </div>
+
+                {/* Margem de Lucro */}
+                <div>
+                  <label className="block text-base font-bold text-blue-700 mb-3">
+                    Margem de Lucro
+                  </label>
+                  <div className="relative bg-blue-50 border-2 border-blue-300 rounded-xl p-4">
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={financialInputs.lucro}
+                      onChange={(e) => setFinancialInputs({
+                        ...financialInputs,
+                        lucro: parseFloat(e.target.value) || 0
+                      })}
+                      className="w-full text-2xl font-bold text-center bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800"
+                    />
+                    <span className="absolute right-6 top-1/2 transform -translate-y-1/2 text-2xl font-bold text-blue-600">%</span>
+                  </div>
+                </div>
+              </div>
+
+              {validationError && (
+                <div className="mt-6 p-4 bg-red-50 border border-red-200 rounded-lg flex items-start">
+                  <AlertTriangle className="w-5 h-5 text-red-600 mr-3 flex-shrink-0 mt-0.5" />
+                  <p className="text-sm text-red-700">{validationError}</p>
                 </div>
               )}
             </div>
-            <div className="grid md:grid-cols-3 gap-4 mb-4">
-              {['reserva', 'investimentos', 'lucro'].map((key) => (
-                <div key={key} className="space-y-2">
-                  <label htmlFor={key} className="block text-sm font-bold text-blue-700">
-                    {key === 'reserva' ? 'Fundo de Reserva' : key === 'investimentos' ? 'Investimento' : 'Taxa de Lucro'}
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="number"
-                      id={key}
-                      name={key}
-                      value={financialInputs[key]}
-                      onChange={handleFinancialInputChange}
-                      className="w-full pl-3 pr-12 py-2 border-2 border-blue-400 bg-blue-50 rounded-lg focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all duration-200 font-bold text-center"
-                      step="0.1"
-                      min="0"
-                      max="99.99"
-                    />
-                    <span className="absolute inset-y-0 right-0 flex items-center pr-4 text-blue-600 font-bold">%</span>
-                  </div>
+
+            {/* Demonstrativo Final */}
+            {finalBudget && !validationError && (
+              <div className="bg-white rounded-2xl shadow-lg p-8 border border-gray-200">
+                <h3 className="text-xl font-bold text-gray-800 mb-4 flex items-center">
+                  <FileText className="w-5 h-5 mr-3 text-indigo-600" />
+                  Demonstrativo Final
+                </h3>
+                <div className="overflow-hidden rounded-lg border border-gray-200">
+                  <table className="w-full">
+                    <thead className="bg-gradient-to-r from-indigo-50 to-indigo-100">
+                      <tr>
+                        <th className="px-4 py-4 text-left text-base font-bold text-indigo-900">Descrição</th>
+                        <th className="px-4 py-4 text-center text-base font-bold text-indigo-900">
+                          <div>Valor</div>
+                          <div>(R$)</div>
+                        </th>
+                        <th className="px-4 py-4 text-center text-base font-bold text-indigo-900">
+                          <div>Percentual</div>
+                          <div>(%)</div>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200">
+                      <tr className="hover:bg-gray-50">
+                        <td className="px-4 py-3 text-sm text-gray-700">Custo Total Parcial</td>
+                        <td className="px-4 py-3 text-sm text-gray-900 text-right font-medium">
+                          {formatCurrency(finalBudget.custoTotalParcial)}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-indigo-600 text-right font-medium">
+                          {formatPercent(finalBudget.custoTotalParcial / finalBudget.valorBruto)}
+                        </td>
+                      </tr>
+                      <tr className="hover:bg-gray-50">
+                        <td className="px-4 py-3 text-sm text-gray-700">Fundo de Reserva</td>
+                        <td className="px-4 py-3 text-sm text-gray-900 text-right font-medium">
+                          {formatCurrency(finalBudget.fundoReserva)}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-indigo-600 text-right font-medium">
+                          {formatPercent(finalBudget.fundoReserva / finalBudget.valorBruto)}
+                        </td>
+                      </tr>
+                      <tr className="hover:bg-gray-50">
+                        <td className="px-4 py-3 text-sm text-gray-700">Investimento</td>
+                        <td className="px-4 py-3 text-sm text-gray-900 text-right font-medium">
+                          {formatCurrency(finalBudget.fundoInvestimentos)}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-indigo-600 text-right font-medium">
+                          {formatPercent(finalBudget.fundoInvestimentos / finalBudget.valorBruto)}
+                        </td>
+                      </tr>
+                      <tr className="hover:bg-gray-50">
+                        <td className="px-4 py-3 text-sm text-gray-700">Lucro</td>
+                        <td className="px-4 py-3 text-sm text-gray-900 text-right font-medium">
+                          {formatCurrency(finalBudget.lucroContabil)}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-indigo-600 text-right font-medium">
+                          {formatPercent(finalBudget.lucroContabil / finalBudget.valorBruto)}
+                        </td>
+                      </tr>
+                      <tr className="hover:bg-gray-50 border-t-2 border-gray-300">
+                        <td className="px-4 py-4 text-base font-bold text-gray-900">Receita Líquida</td>
+                        <td className="px-4 py-4 text-base font-bold text-gray-900 text-right">
+                          {formatCurrency(finalBudget.receitaLiquida)}
+                        </td>
+                        <td className="px-4 py-4 text-base font-bold text-indigo-700 text-right">
+                          {formatPercent(finalBudget.receitaLiquida / finalBudget.valorBruto)}
+                        </td>
+                      </tr>
+                      <tr className="hover:bg-blue-50 border-t-2 border-blue-300">
+                        <td className="px-4 py-4 text-base font-bold text-blue-900">SUBTOTAL</td>
+                        <td className="px-4 py-4 text-base font-bold text-blue-900 text-right">
+                          {formatCurrency(finalBudget.subtotalGeral)}
+                        </td>
+                        <td className="px-4 py-4 text-base font-bold text-blue-700 text-right">
+                          {formatPercent(finalBudget.subtotalGeral / finalBudget.valorBruto)}
+                        </td>
+                      </tr>
+                      <tr className="hover:bg-red-50">
+                        <td className="px-4 py-3 text-sm text-red-700">Taxa de Incubação/UFPR</td>
+                        <td className="px-4 py-3 text-sm text-red-700 text-right font-medium">
+                          {formatCurrency(finalBudget.taxaIncubacaoLiquida)}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-red-600 text-right font-medium">
+                          {formatPercent(finalBudget.taxaIncubacaoLiquida / finalBudget.valorBruto)}
+                        </td>
+                      </tr>
+                      <tr className="hover:bg-red-50">
+                        <td className="px-4 py-3 text-sm text-red-700">Impostos Legais</td>
+                        <td className="px-4 py-3 text-sm text-red-700 text-right font-medium">
+                          {formatCurrency(finalBudget.impostosGov)}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-red-600 text-right font-medium">
+                          {formatPercent(finalBudget.impostosGov / finalBudget.valorBruto)}
+                        </td>
+                      </tr>
+                      <tr className="hover:bg-red-50 border-t border-red-200">
+                        <td className="px-4 py-4 text-base font-bold text-red-900">Impostos e Taxas Totais</td>
+                        <td className="px-4 py-4 text-base font-bold text-red-900 text-right">
+                          {formatCurrency(finalBudget.impostosTotais)}
+                        </td>
+                        <td className="px-4 py-4 text-base font-bold text-red-700 text-right">
+                          {formatPercent(finalBudget.impostosTotais / finalBudget.valorBruto)}
+                        </td>
+                      </tr>
+                    </tbody>
+                    <tfoot className="bg-gradient-to-r from-blue-100 to-blue-200">
+                      <tr>
+                        <td className="px-4 py-4 text-base font-bold text-blue-900">CUSTO TOTAL FINAL</td>
+                        <td className="px-4 py-4 text-base font-bold text-blue-900 text-right">
+                          {formatCurrency(finalBudget.custoTotalFinal)}
+                        </td>
+                        <td className="px-4 py-4 text-base font-bold text-blue-900 text-right">100,00%</td>
+                      </tr>
+                    </tfoot>
+                  </table>
                 </div>
-              ))}
-            </div>
-          </div>
-
-          {finalBudget && !validationError && (
-            <div className="bg-white rounded-2xl shadow-lg p-8 border border-gray-200 max-w-4xl mx-auto">
-              <h3 className="text-xl font-bold text-gray-800 mb-4 flex items-center">
-                <FileText className="w-5 h-5 mr-3 text-indigo-600" />
-                Demonstrativo Final
-              </h3>
-              <div className="overflow-hidden rounded-lg border border-gray-200">
-                <table className="w-full">
-                  <thead className="bg-gradient-to-r from-indigo-50 to-indigo-100">
-                    <tr>
-                      <th className="px-4 py-3 text-left text-sm font-semibold text-indigo-800">Descrição</th>
-                      <th className="px-4 py-3 text-center text-sm font-semibold text-indigo-800">
-                        <div>Valor</div>
-                        <div>(R$)</div>
-                      </th>
-                      <th className="px-4 py-3 text-center text-sm font-semibold text-indigo-800">
-                        <div>Percentual</div>
-                        <div>(%)</div>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200">
-                    <tr className="hover:bg-gray-50">
-                      <td className="px-4 py-3 text-sm text-gray-700">Custo Total Parcial</td>
-                      <td className="px-4 py-3 text-sm text-gray-900 text-right font-medium">
-                        {formatCurrency(finalBudget.custoTotalParcial)}
-                      </td>
-                      <td className="px-4 py-3 text-sm text-indigo-600 text-right font-medium">
-                        {formatPercent(finalBudget.custoTotalParcial / finalBudget.valorBruto)}
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-gray-50">
-                      <td className="px-4 py-3 text-sm text-gray-700">Fundo de Reserva</td>
-                      <td className="px-4 py-3 text-sm text-gray-900 text-right font-medium">
-                        {formatCurrency(finalBudget.fundoReserva)}
-                      </td>
-                      <td className="px-4 py-3 text-sm text-indigo-600 text-right font-medium">
-                        {formatPercent(finalBudget.fundoReserva / finalBudget.valorBruto)}
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-gray-50">
-                      <td className="px-4 py-3 text-sm text-gray-700">Investimento</td>
-                      <td className="px-4 py-3 text-sm text-gray-900 text-right font-medium">
-                        {formatCurrency(finalBudget.fundoInvestimentos)}
-                      </td>
-                      <td className="px-4 py-3 text-sm text-indigo-600 text-right font-medium">
-                        {formatPercent(finalBudget.fundoInvestimentos / finalBudget.valorBruto)}
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-gray-50">
-                      <td className="px-4 py-3 text-sm text-gray-700">Lucro</td>
-                      <td className="px-4 py-3 text-sm text-gray-900 text-right font-medium">
-                        {formatCurrency(finalBudget.lucroContabil)}
-                      </td>
-                      <td className="px-4 py-3 text-sm text-indigo-600 text-right font-medium">
-                        {formatPercent(finalBudget.lucroContabil / finalBudget.valorBruto)}
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-gray-50 border-t-2 border-gray-300">
-                      <td className="px-4 py-3 text-sm font-semibold text-gray-800">Receita Líquida</td>
-                      <td className="px-4 py-3 text-sm font-semibold text-gray-900 text-right">
-                        {formatCurrency(finalBudget.receitaLiquida)}
-                      </td>
-                      <td className="px-4 py-3 text-sm font-semibold text-indigo-600 text-right">
-                        {formatPercent(finalBudget.receitaLiquida / finalBudget.valorBruto)}
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-blue-50 border-t-2 border-blue-300">
-                      <td className="px-4 py-3 text-sm font-bold text-blue-800">SUBTOTAL</td>
-                      <td className="px-4 py-3 text-sm font-bold text-blue-900 text-right">
-                        {formatCurrency(finalBudget.subtotalGeral)}
-                      </td>
-                      <td className="px-4 py-3 text-sm font-bold text-blue-600 text-right">
-                        {formatPercent(finalBudget.subtotalGeral / finalBudget.valorBruto)}
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-red-50">
-                      <td className="px-4 py-3 text-sm text-red-700">Taxa de Incubação/UFPR</td>
-                      <td className="px-4 py-3 text-sm text-red-700 text-right font-medium">
-                        {formatCurrency(finalBudget.taxaIncubacaoLiquida)}
-                      </td>
-                      <td className="px-4 py-3 text-sm text-red-600 text-right font-medium">
-                        {formatPercent(finalBudget.taxaIncubacaoLiquida / finalBudget.valorBruto)}
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-red-50">
-                      <td className="px-4 py-3 text-sm text-red-700">Impostos Legais</td>
-                      <td className="px-4 py-3 text-sm text-red-700 text-right font-medium">
-                        {formatCurrency(finalBudget.impostosGov)}
-                      </td>
-                      <td className="px-4 py-3 text-sm text-red-600 text-right font-medium">
-                        {formatPercent(finalBudget.impostosGov / finalBudget.valorBruto)}
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-red-50 border-t border-red-200">
-                      <td className="px-4 py-3 text-sm font-semibold text-red-800">Impostos e Taxas Totais</td>
-                      <td className="px-4 py-3 text-sm font-semibold text-red-800 text-right">
-                        {formatCurrency(finalBudget.impostosTotais)}
-                      </td>
-                      <td className="px-4 py-3 text-sm font-semibold text-red-600 text-right">
-                        {formatPercent(finalBudget.impostosTotais / finalBudget.valorBruto)}
-                      </td>
-                    </tr>
-                  </tbody>
-                  <tfoot className="bg-gradient-to-r from-blue-100 to-blue-200">
-                    <tr>
-                      <td className="px-4 py-4 text-sm font-bold text-blue-800">CUSTO TOTAL FINAL</td>
-                      <td className="px-4 py-4 text-sm font-bold text-blue-900 text-right">
-                        {formatCurrency(finalBudget.custoTotalFinal)}
-                      </td>
-                      <td className="px-4 py-4 text-sm font-bold text-blue-800 text-right">100,00%</td>
-                    </tr>
-                  </tfoot>
-                </table>
               </div>
-            </div>
-          )}
+            )}
 
-          <div className="flex flex-wrap gap-4 justify-center mt-8">
-            <button
-              onClick={generateXLSX}
-              disabled={!finalBudget || validationError}
-              className={`group flex items-center px-6 py-3 rounded-xl shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200 font-semibold ${
-                finalBudget && !validationError
-                  ? 'bg-gradient-to-r from-emerald-500 to-green-600 text-white'
-                  : 'bg-gray-400 text-gray-200 cursor-not-allowed'
-              }`}
-            >
-              <FileSpreadsheet className="w-5 h-5 mr-2" />
-              Baixar Planilha Completa (XLSX)
-            </button>
-            <button
-              onClick={generateDOCX}
-              disabled={!finalBudget || validationError}
-              className={`group flex items-center px-6 py-3 rounded-xl shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200 font-semibold ${
-                finalBudget && !validationError
-                  ? 'bg-gradient-to-r from-blue-500 to-indigo-600 text-white'
-                  : 'bg-gray-400 text-gray-200 cursor-not-allowed'
-              }`}
-            >
-              <FileText className="w-5 h-5 mr-2" />
-              Baixar Relatório (DOCX)
-            </button>
-            <button
-              onClick={() => {
-                setCurrentStep('upload');
-                setUploadedFile(null);
-                setCalculatedBudget(null);
-                setFinalBudget(null);
-                setValidationError('');
-                setFinancialInputs({ impostos: 0, incubacao: 0, reserva: 0, investimentos: 0, lucro: 0 });
-                setProjectInfo({
-                  numeroOrcamento: '',
-                  nome: '',
-                  empresa: '',
-                  coordenador: '',
-                  responsavel: '',
-                  observacoes: ''
-                });
-              }}
-              className="group flex items-center px-6 py-3 bg-gray-600 text-white rounded-xl shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200 font-semibold"
-            >
-              <FolderOpen className="w-5 h-5 mr-2" />
-              Novo Orçamento
-            </button>
+            {/* Botões de ação */}
+            <div className="flex flex-wrap gap-4 justify-center">
+              <button
+                onClick={() => setCurrentStep('details')}
+                className="group flex items-center px-6 py-3 bg-gray-500 text-white rounded-xl shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200 font-semibold"
+              >
+                Voltar ao Detalhamento
+              </button>
+              <button
+                onClick={generateXLSX}
+                disabled={!finalBudget || validationError}
+                className={`group flex items-center px-6 py-3 rounded-xl shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200 font-semibold ${
+                  finalBudget && !validationError
+                    ? 'bg-gradient-to-r from-emerald-500 to-green-600 text-white'
+                    : 'bg-gray-400 text-gray-200 cursor-not-allowed'
+                }`}
+              >
+                <FileSpreadsheet className="w-5 h-5 mr-2" />
+                Baixar Planilha Completa (XLSX)
+              </button>
+              <button
+                onClick={generateDOCX}
+                disabled={!finalBudget || validationError}
+                className={`group flex items-center px-6 py-3 rounded-xl shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200 font-semibold ${
+                  finalBudget && !validationError
+                    ? 'bg-gradient-to-r from-blue-500 to-indigo-600 text-white'
+                    : 'bg-gray-400 text-gray-200 cursor-not-allowed'
+                }`}
+              >
+                <FileText className="w-5 h-5 mr-2" />
+                Baixar Relatório (DOCX)
+              </button>
+              <button
+                onClick={() => {
+                  setCurrentStep('upload');
+                  setUploadedFile(null);
+                  setCalculatedBudget(null);
+                  setDetailedItems(null);
+                  setFinalBudget(null);
+                  setValidationError('');
+                  setFinancialInputs({ impostos: 0, incubacao: 0, reserva: 0, investimentos: 0, lucro: 0 });
+                  setProjectInfo({
+                    numeroOrcamento: '',
+                    nome: '',
+                    empresa: '',
+                    coordenador: '',
+                    responsavel: '',
+                    observacoes: ''
+                  });
+                }}
+                className="group flex items-center px-6 py-3 bg-gray-600 text-white rounded-xl shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-200 font-semibold"
+              >
+                <FolderOpen className="w-5 h-5 mr-2" />
+                Novo Orçamento
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };

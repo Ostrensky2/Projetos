@@ -1,4 +1,3 @@
-
 import React, { useState, useCallback, useEffect } from 'react';
 import { Upload, FileSpreadsheet, Calculator, FolderOpen, CheckCircle, ArrowRight, DollarSign, FileText, AlertTriangle } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -203,20 +202,62 @@ const ATGCBudgetGenerator = () => {
       alert("Não há dados de orçamento final para exportar.");
       return;
     }
-
     const wb = XLSX.utils.book_new();
 
-    // ---------- Helpers internos (somente para formatação/saída) ----------
-    const addMerge = (ws, startRef, endRef) => {
-      if (!ws['!merges']) ws['!merges'] = [];
-      ws['!merges'].push({
-        s: XLSX.utils.decode_cell(startRef),
-        e: XLSX.utils.decode_cell(endRef)
-      });
-    };
+    // Tabelas base (valores numéricos, formatos aplicados depois)
+    const compItems = [
+      { name: 'Material Permanente', value: calculatedBudget.resumo.totalMP },
+      { name: 'Material de Consumo', value: calculatedBudget.resumo.totalMC },
+      { name: 'Pessoal', value: calculatedBudget.resumo.totalPE },
+      { name: 'Serviços de Terceiros', value: calculatedBudget.resumo.totalST },
+      { name: 'Viagens e Diárias', value: calculatedBudget.resumo.totalVD },
+      { name: 'Outros', value: calculatedBudget.resumo.totalOU }
+    ].filter(item => item.value > 0);
 
-    const nowBR = () => new Date().toLocaleString('pt-BR');
+    const ws0_data = [
+      ["RESUMO DO PROJETO"], [],
+      ["Número do Orçamento:", projectInfo.numeroOrcamento],
+      ["Nome do Projeto:", projectInfo.nome],
+      ["Empresa:", projectInfo.empresa],
+      ["Coordenador ATGC:", projectInfo.coordenador],
+      ["Responsável da Empresa:", projectInfo.responsavel],
+      [],
+      ["COMPOSIÇÃO ORÇAMENTÁRIA"], [],
+      ["Rubrica", "Valor (R$)", "Percentual (%)"],
+      ...compItems.map(item => [
+        item.name,
+        Number(item.value.toFixed(2)),
+        (item.value / finalBudget.custoTotalParcial) // número (0–1)
+      ]),
+      [],
+      ["TOTAL GERAL", Number(finalBudget.custoTotalParcial.toFixed(2)), 1]
+    ];
+    const ws0 = XLSX.utils.aoa_to_sheet(ws0_data);
+    ws0['!cols'] = [{ width: 30 }, { width: 18 }, { width: 15 }];
 
+    // DEMONSTRATIVO FINAL (com Investimento)
+    const wsFinal_data = [
+      ["DEMONSTRATIVO FINAL"], [],
+      ["Descrição", "Valor (R$)", "Percentual"],
+      ["Custo Total Parcial", Number(finalBudget.custoTotalParcial.toFixed(2)), finalBudget.custoTotalParcial / finalBudget.valorBruto],
+      ["Fundo de Reserva", Number(finalBudget.fundoReserva.toFixed(2)), finalBudget.fundoReserva / finalBudget.valorBruto],
+      ["Investimento", Number(finalBudget.fundoInvestimentos.toFixed(2)), finalBudget.fundoInvestimentos / finalBudget.valorBruto],
+      ["Lucro", Number(finalBudget.lucroContabil.toFixed(2)), finalBudget.lucroContabil / finalBudget.valorBruto],
+      [],
+      ["RECEITA LÍQUIDA (Reserva + Investimento + Lucro)", Number(finalBudget.receitaLiquida.toFixed(2)), finalBudget.receitaLiquida / finalBudget.valorBruto],
+      [],
+      ["SUBTOTAL", Number(finalBudget.subtotalGeral.toFixed(2)), finalBudget.subtotalGeral / finalBudget.valorBruto],
+      [],
+      ["Taxa Incubação/UFPR", Number(finalBudget.taxaIncubacaoLiquida.toFixed(2)), finalBudget.taxaIncubacaoLiquida / finalBudget.valorBruto],
+      ["Impostos Legais", Number(finalBudget.impostosGov.toFixed(2)), finalBudget.impostosGov / finalBudget.valorBruto],
+      ["Impostos e Taxas Totais", Number(finalBudget.impostosTotais.toFixed(2)), finalBudget.impostosTotais / finalBudget.valorBruto],
+      [],
+      ["CUSTO TOTAL FINAL (Valor Bruto)", Number(finalBudget.custoTotalFinal.toFixed(2)), 1],
+    ];
+    const wsFinal = XLSX.utils.aoa_to_sheet(wsFinal_data);
+    wsFinal['!cols'] = [{ width: 38 }, { width: 20 }, { width: 15 }];
+
+    // ===== Aplicar number formats (Excel) =====
     const applyFormats = (ws, moneyColIdx, percentColIdx) => {
       const range = XLSX.utils.decode_range(ws['!ref']);
       for (let R = range.s.r; R <= range.e.r; ++R) {
@@ -229,174 +270,19 @@ const ATGCBudgetGenerator = () => {
             cell.t = 'n';
             cell.z = '_-"R$"* #,##0.00_-;-"R$"* #,##0.00_-;_-"R$"* "-"??_-';
           }
-          // Coluna de percentual (0–1)
-          if (C === percentColIdx) {
-            if (cell.f || typeof cell.v === 'number') {
-              cell.t = 'n';
-              cell.z = '0.00%';
-            }
+          // Coluna de percentual (número 0–1)
+          if (C === percentColIdx && typeof cell.v === 'number') {
+            cell.t = 'n';
+            cell.z = '0.00%';
           }
         }
       }
     };
-
-    // ---------- 0) CAPA ----------
-    const capaData = [
-      ["ATGC – Genética Ambiental Ltda"],
-      ["Aplicativo de Geração de Orçamentos"],
-      [`Orçamento #${projectInfo.numeroOrcamento || 'SemNumero'}`],
-      [""],
-      ["Nome do Projeto:", projectInfo.nome || "—"],
-      ["Empresa:", projectInfo.empresa || "—"],
-      ["Coordenador ATGC:", projectInfo.coordenador || "—"],
-      ["Responsável da Empresa:", projectInfo.responsavel || "—"],
-      ["Data de Emissão:", nowBR()],
-      [""],
-      ["Observações:"],
-      [projectInfo.observacoes || "—"]
-    ];
-    const wsCapa = XLSX.utils.aoa_to_sheet(capaData);
-    wsCapa['!cols'] = [{ width: 28 }, { width: 90 }];
-    addMerge(wsCapa, "A1", "B1");
-    addMerge(wsCapa, "A2", "B2");
-    addMerge(wsCapa, "A3", "B3");
-    addMerge(wsCapa, "A12", "B12");
-    XLSX.utils.book_append_sheet(wb, wsCapa, "0-Capa");
-
-    // ---------- 1) RESUMO DO PROJETO ----------
-    const compItems = [
-      { name: 'Material Permanente', value: calculatedBudget.resumo.totalMP },
-      { name: 'Material de Consumo', value: calculatedBudget.resumo.totalMC },
-      { name: 'Pessoal', value: calculatedBudget.resumo.totalPE },
-      { name: 'Serviços de Terceiros', value: calculatedBudget.resumo.totalST },
-      { name: 'Viagens e Diárias', value: calculatedBudget.resumo.totalVD },
-      { name: 'Outros', value: calculatedBudget.resumo.totalOU }
-    ].filter(item => item.value > 0);
-
-    const wsResumoData = [
-      ["RESUMO DO PROJETO"],
-      [],
-      ["Número do Orçamento:", projectInfo.numeroOrcamento || "—"],
-      ["Nome do Projeto:", projectInfo.nome || "—"],
-      ["Empresa:", projectInfo.empresa || "—"],
-      ["Coordenador ATGC:", projectInfo.coordenador || "—"],
-      ["Responsável da Empresa:", projectInfo.responsavel || "—"],
-      ["Data de Cálculo:", nowBR()],
-      [],
-      ["COMPOSIÇÃO ORÇAMENTÁRIA"],
-      [],
-      ["Rubrica", "Valor (R$)", "Percentual (%)"],
-      // linhas de itens (inseridas abaixo)
-    ];
-
-    // Adiciona linhas dos itens com fórmula de percentual referenciando o total
-    const inicioItens = wsResumoData.length + 1; // índice 1‑based no Excel (linha do primeiro item)
-    compItems.forEach((item, idx) => {
-      // O total estará depois; aqui apenas adicionamos o valor
-      wsResumoData.push([item.name, Number(item.value.toFixed(2)), null]);
-    });
-    wsResumoData.push([]);
-    const totalRowIndex = wsResumoData.length + 1; // após adicionar linha em branco
-    wsResumoData.push(["TOTAL GERAL", Number(finalBudget.custoTotalParcial.toFixed(2)), 1]);
-
-    const wsResumo = XLSX.utils.aoa_to_sheet(wsResumoData);
-    wsResumo['!cols'] = [{ width: 36 }, { width: 20 }, { width: 16 }];
-    // Mescla títulos
-    const titulo1 = 1; // "RESUMO DO PROJETO"
-    const titulo2 = 10; // "COMPOSIÇÃO ORÇAMENTÁRIA"
-    addMerge(wsResumo, `A${titulo1}`, `C${titulo1}`);
-    addMerge(wsResumo, `A${titulo2}`, `C${titulo2}`);
-
-    // Inserir fórmulas de percentual (coluna C) para as linhas de itens
-    compItems.forEach((item, idx) => {
-      const row = inicioItens + idx;
-      const totalRow = totalRowIndex;
-      const addr = XLSX.utils.encode_cell({ r: row - 1, c: 2 }); // C[row]
-      wsResumo[addr] = {
-        f: `IFERROR(B${row}/$B$${totalRow},0)`,
-        v: item.value / finalBudget.custoTotalParcial
-      };
-    });
-
-    applyFormats(wsResumo, 1, 2);
-    XLSX.utils.book_append_sheet(wb, wsResumo, "1-Resumo_Projeto");
-
-    // ---------- 2) DEMONSTRATIVO FINAL ----------
-    const wsFinalData = [
-      ["DEMONSTRATIVO FINAL"],
-      [],
-      ["Descrição", "Valor (R$)", "Percentual"],
-      ["Custo Total Parcial", Number(finalBudget.custoTotalParcial.toFixed(2)), null],
-      ["Fundo de Reserva", Number(finalBudget.fundoReserva.toFixed(2)), null],
-      ["Investimento", Number(finalBudget.fundoInvestimentos.toFixed(2)), null],
-      ["Lucro", Number(finalBudget.lucroContabil.toFixed(2)), null],
-      [],
-      ["RECEITA LÍQUIDA (Reserva + Investimento + Lucro)", Number(finalBudget.receitaLiquida.toFixed(2)), null],
-      [],
-      ["SUBTOTAL", Number(finalBudget.subtotalGeral.toFixed(2)), null],
-      [],
-      ["Taxa Incubação/UFPR", Number(finalBudget.taxaIncubacaoLiquida.toFixed(2)), null],
-      ["Impostos Legais", Number(finalBudget.impostosGov.toFixed(2)), null],
-      ["Impostos e Taxas Totais", Number(finalBudget.impostosTotais.toFixed(2)), null],
-      [],
-      ["CUSTO TOTAL FINAL (Valor Bruto)", Number(finalBudget.custoTotalFinal.toFixed(2)), 1],
-    ];
-    const wsFinal = XLSX.utils.aoa_to_sheet(wsFinalData);
-    wsFinal['!cols'] = [{ width: 42 }, { width: 20 }, { width: 16 }];
-    addMerge(wsFinal, "A1", "C1");
-
-    // Descobrir a linha do bruto (última linha de dados)
-    const brutoRow = wsFinalData.length; // 1‑based
-    // Preencher fórmulas de percentuais (coluna C) referenciando B[brutoRow]
-    const linhasComFormula = [4,5,6,7,9,11,13,14,15];
-    linhasComFormula.forEach(r => {
-      const addr = XLSX.utils.encode_cell({ r: r - 1, c: 2 });
-      const ref = `IFERROR(B${r}/$B$${brutoRow},0)`;
-      let v = 0;
-      const valor = wsFinalData[r-1][1];
-      if (typeof valor === 'number' && finalBudget.custoTotalFinal) v = valor / finalBudget.custoTotalFinal;
-      wsFinal[addr] = { f: ref, v };
-    });
-
+    applyFormats(ws0, 1, 2);
     applyFormats(wsFinal, 1, 2);
-    XLSX.utils.book_append_sheet(wb, wsFinal, "2-Demonstrativo_Final");
 
-    // ---------- 3) PARÂMETROS FINANCEIROS ----------
-    const wsParamsData = [
-      ["PARÂMETROS FINANCEIROS APLICADOS"],
-      [],
-      ["Descrição", "Percentual", "Base de Cálculo", "Valor (R$)"],
-      ["Fundo de Reserva", (financialInputs.reserva || 0) / 100, "Custo Total Parcial", Number(finalBudget.fundoReserva.toFixed(2))],
-      ["Investimento", (financialInputs.investimentos || 0) / 100, "Custo Total Parcial", Number(finalBudget.fundoInvestimentos.toFixed(2))],
-      ["Lucro", (financialInputs.lucro || 0) / 100, "Custo Total Parcial", Number(finalBudget.lucroContabil.toFixed(2))],
-      [],
-      ["Taxa Incubação/UFPR", (financialInputs.incubacao || 0) / 100, "Valor Bruto", Number(finalBudget.taxaIncubacaoLiquida.toFixed(2))],
-      ["Impostos Legais", (financialInputs.impostos || 0) / 100, "Valor Bruto", Number(finalBudget.impostosGov.toFixed(2))],
-      ["Impostos e Taxas Totais", null, "Valor Bruto", Number(finalBudget.impostosTotais.toFixed(2))],
-      [],
-      ["Gross-up Composto", null, "=(Valor Bruto / Subtotal) - 1", (finalBudget.valorBruto - finalBudget.subtotalGeral) / finalBudget.subtotalGeral],
-      [],
-      ["Custo Total Parcial", null, "", Number(finalBudget.custoTotalParcial.toFixed(2))],
-      ["Subtotal", null, "", Number(finalBudget.subtotalGeral.toFixed(2))],
-      ["Valor Bruto (Custo Total Final)", null, "", Number(finalBudget.custoTotalFinal.toFixed(2))],
-    ];
-    const wsParams = XLSX.utils.aoa_to_sheet(wsParamsData);
-    wsParams['!cols'] = [{ width: 38 }, { width: 16 }, { width: 30 }, { width: 20 }];
-    addMerge(wsParams, "A1", "D1");
-
-    // Aplicar formatos: percentuais na coluna B e moeda na coluna D
-    const rangeParams = XLSX.utils.decode_range(wsParams['!ref']);
-    for (let R = 0; R <= rangeParams.e.r; ++R) {
-      const cellB = XLSX.utils.encode_cell({ r: R, c: 1 });
-      const cellD = XLSX.utils.encode_cell({ r: R, c: 3 });
-      if (wsParams[cellB] && (typeof wsParams[cellB].v === 'number')) {
-        wsParams[cellB].t = 'n'; wsParams[cellB].z = '0.00%';
-      }
-      if (wsParams[cellD] && (typeof wsParams[cellD].v === 'number')) {
-        wsParams[cellD].t = 'n'; wsParams[cellD].z = '_-"R$"* #,##0.00_-;-"R$"* #,##0.00_-;_-"R$"* "-"??_-';
-      }
-    }
-    XLSX.utils.book_append_sheet(wb, wsParams, "3-Parametros_Financeiros");
+    XLSX.utils.book_append_sheet(wb, ws0, "0-Resumo_Projeto");
+    XLSX.utils.book_append_sheet(wb, wsFinal, "1-Demonstrativo_Final");
 
     const fileName = `Orcamento_ATGC_${projectInfo.numeroOrcamento || 'SemNumero'}_Completo.xlsx`;
     XLSX.writeFile(wb, fileName);
@@ -408,7 +294,6 @@ const ATGCBudgetGenerator = () => {
       alert("Não há dados de orçamento final para exportar.");
       return;
     }
-
     const fontFamily = "Helvetica";
     const headerColor = "2563EB";
     const totalColor = "D1FAE5";
@@ -429,31 +314,20 @@ const ATGCBudgetGenerator = () => {
     };
 
     const sections = [];
-    // CAPA / TÍTULOS
-    sections.push(new Paragraph({ text: `ATGC – Genética Ambiental Ltda`, heading: HeadingLevel.HEADING_2, alignment: AlignmentType.CENTER }));
-    sections.push(new Paragraph({ text: `Aplicativo de Geração de Orçamentos`, heading: HeadingLevel.HEADING_3, alignment: AlignmentType.CENTER }));
     sections.push(new Paragraph({ text: `Orçamento #${projectInfo.numeroOrcamento}`, heading: HeadingLevel.HEADING_1, alignment: AlignmentType.CENTER }));
+    sections.push(new Paragraph({ text: projectInfo.nome, heading: HeadingLevel.HEADING_2, alignment: AlignmentType.CENTER }));
     sections.push(new Paragraph({ text: "" }));
 
-    // METADADOS DO PROJETO
     [
-      { label: "Nome do Projeto:", value: projectInfo.nome },
       { label: "Empresa Solicitante:", value: projectInfo.empresa },
       { label: "Coordenador ATGC:", value: projectInfo.coordenador },
       { label: "Responsável da Empresa:", value: projectInfo.responsavel },
     ].forEach(info => sections.push(new Paragraph({
       children: [
         new TextRun({ text: info.label + " ", bold: true, font: fontFamily }),
-        new TextRun({ text: info.value || "—", font: fontFamily }),
+        new TextRun({ text: info.value, font: fontFamily }),
       ]
     })));
-    sections.push(new Paragraph({ text: "" }));
-    sections.push(new Paragraph({
-      children: [
-        new TextRun({ text: "Data de emissão: ", bold: true, font: fontFamily }),
-        new TextRun({ text: new Date().toLocaleString('pt-BR'), font: fontFamily }),
-      ]
-    }));
     if (projectInfo.observacoes) {
       sections.push(new Paragraph({ text: "" }));
       sections.push(new Paragraph({
@@ -465,7 +339,7 @@ const ATGCBudgetGenerator = () => {
     }
     sections.push(new Paragraph({ text: "" }));
 
-    // Tabela de composição (espelha a tabela do app)
+    // Tabela de composição
     const custosRows = [
       new TableRow({
         children: [
@@ -475,8 +349,8 @@ const ATGCBudgetGenerator = () => {
         ], tableHeader: true
       }),
       ...[
-        { name: 'Material de Consumo', value: calculatedBudget.resumo.totalMC },
         { name: 'Material Permanente', value: calculatedBudget.resumo.totalMP },
+        { name: 'Material de Consumo', value: calculatedBudget.resumo.totalMC },
         { name: 'Pessoal', value: calculatedBudget.resumo.totalPE },
         { name: 'Serviços de Terceiros', value: calculatedBudget.resumo.totalST },
         { name: 'Viagens e Diárias', value: calculatedBudget.resumo.totalVD },
@@ -490,82 +364,165 @@ const ATGCBudgetGenerator = () => {
       })),
       new TableRow({
         children: [
-          createTableCell("TOTAL DOS CUSTOS", { bold: true, shading: { type: ShadingType.SOLID, fill: subtotalColor } }),
-          createTableCell(formatCurrency(calculatedBudget.detalhamento.custos.subtotal), { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: subtotalColor } }),
-          createTableCell("100,00%", { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: subtotalColor } }),
+          createTableCell("CUSTO TOTAL PARCIAL", { bold: true, shading: { type: ShadingType.SOLID, fill: totalColor } }),
+          createTableCell(formatCurrency(finalBudget.custoTotalParcial), { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: totalColor } }),
+          createTableCell("100,00%", { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: totalColor } }),
         ]
       })
     ];
-    sections.push(new Paragraph({ text: "SÍNTESE DOS CUSTOS DO PROJETO", heading: HeadingLevel.HEADING_2 }));
+    sections.push(new Paragraph({ text: "COMPOSIÇÃO DOS CUSTOS", heading: HeadingLevel.HEADING_2 }));
     sections.push(new Table({ rows: custosRows, width: { size: 100, type: WidthType.PERCENTAGE } }));
     sections.push(new Paragraph({ text: "" }));
 
-    // Demonstrativo final (espelha o app)
-    const demonstrativoRows = [
-      new TableRow({
-        children: [
-          createTableCell("Descrição", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 50 }),
-          createTableCell("Valor (R$)", { bold: true, align: AlignmentType.CENTER, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 25 }),
-          createTableCell("Percentual", { bold: true, align: AlignmentType.CENTER, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 25 }),
-        ], tableHeader: true
-      }),
-      new TableRow({ children: [
-        createTableCell("Custo Total Parcial"),
-        createTableCell(formatCurrency(finalBudget.custoTotalParcial), { align: AlignmentType.RIGHT }),
-        createTableCell(formatPercent(finalBudget.custoTotalParcial / finalBudget.valorBruto), { align: AlignmentType.RIGHT })
-      ]}),
-      new TableRow({ children: [
-        createTableCell("Fundo de Reserva"),
-        createTableCell(formatCurrency(finalBudget.fundoReserva), { align: AlignmentType.RIGHT }),
-        createTableCell(formatPercent(finalBudget.fundoReserva / finalBudget.valorBruto), { align: AlignmentType.RIGHT })
-      ]}),
-      new TableRow({ children: [
-        createTableCell("Investimento"),
-        createTableCell(formatCurrency(finalBudget.fundoInvestimentos), { align: AlignmentType.RIGHT }),
-        createTableCell(formatPercent(finalBudget.fundoInvestimentos / finalBudget.valorBruto), { align: AlignmentType.RIGHT })
-      ]}),
-      new TableRow({ children: [
-        createTableCell("Lucro"),
-        createTableCell(formatCurrency(finalBudget.lucroContabil), { align: AlignmentType.RIGHT }),
-        createTableCell(formatPercent(finalBudget.lucroContabil / finalBudget.valorBruto), { align: AlignmentType.RIGHT })
-      ]}),
-      new TableRow({ children: [
-        createTableCell("Receita Líquida", { bold: true }),
-        createTableCell(formatCurrency(finalBudget.receitaLiquida), { align: AlignmentType.RIGHT, bold: true }),
-        createTableCell(formatPercent(finalBudget.receitaLiquida / finalBudget.valorBruto), { align: AlignmentType.RIGHT, bold: true })
-      ]}),
-      new TableRow({ children: [
-        createTableCell("SUBTOTAL", { bold: true, shading: { type: ShadingType.SOLID, fill: subtotalColor } }),
-        createTableCell(formatCurrency(finalBudget.subtotalGeral), { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: subtotalColor } }),
-        createTableCell(formatPercent(finalBudget.subtotalGeral / finalBudget.valorBruto), { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: subtotalColor } }),
-      ]}),
-      new TableRow({ children: [
-        createTableCell("Taxa Incubação/UFPR", { color: redColor }),
-        createTableCell(formatCurrency(finalBudget.taxaIncubacaoLiquida), { align: AlignmentType.RIGHT, color: redColor }),
-        createTableCell(formatPercent(finalBudget.taxaIncubacaoLiquida / finalBudget.valorBruto), { align: AlignmentType.RIGHT, color: redColor })
-      ]}),
-      new TableRow({ children: [
-        createTableCell("Impostos Legais", { color: redColor }),
-        createTableCell(formatCurrency(finalBudget.impostosGov), { align: AlignmentType.RIGHT, color: redColor }),
-        createTableCell(formatPercent(finalBudget.impostosGov / finalBudget.valorBruto), { align: AlignmentType.RIGHT, color: redColor })
-      ]}),
-      new TableRow({ children: [
-        createTableCell("Impostos e Taxas Totais", { bold: true, color: redColor }),
-        createTableCell(formatCurrency(finalBudget.impostosTotais), { align: AlignmentType.RIGHT, bold: true, color: redColor }),
-        createTableCell(formatPercent(finalBudget.impostosTotais / finalBudget.valorBruto), { align: AlignmentType.RIGHT, bold: true, color: redColor })
-      ]}),
-      new TableRow({ children: [
-        createTableCell("CUSTO TOTAL FINAL", { bold: true, shading: { type: ShadingType.SOLID, fill: totalColor } }),
-        createTableCell(formatCurrency(finalBudget.custoTotalFinal), { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: totalColor } }),
-        createTableCell("100,00%", { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: totalColor } }),
-      ]}),
-    ];
+    // Demonstrativo final (com Investimento)
+    
+
+const demonstrativoRows = [];
+demonstrativoRows.push(new TableRow({
+  children: [
+    createTableCell("Descrição", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 50 }),
+    createTableCell("Valor (R$)", { bold: true, align: AlignmentType.CENTER, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 25 }),
+    createTableCell("Percentual", { bold: true, align: AlignmentType.CENTER, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 25 }),
+  ], tableHeader: true
+}));
+
+demonstrativoRows.push(new TableRow({ children: [
+  createTableCell("Custo Total Parcial"),
+  createTableCell(formatCurrency(finalBudget.custoTotalParcial), { align: AlignmentType.RIGHT }),
+  createTableCell(formatPercent(finalBudget.custoTotalParcial / finalBudget.valorBruto), { align: AlignmentType.RIGHT })
+]}));
+
+demonstrativoRows.push(new TableRow({ children: [
+  createTableCell("Fundo de Reserva"),
+  createTableCell(formatCurrency(finalBudget.fundoReserva), { align: AlignmentType.RIGHT }),
+  createTableCell(formatPercent(finalBudget.fundoReserva / finalBudget.valorBruto), { align: AlignmentType.RIGHT })
+]}));
+
+demonstrativoRows.push(new TableRow({ children: [
+  createTableCell("Investimento"),
+  createTableCell(formatCurrency(finalBudget.fundoInvestimentos), { align: AlignmentType.RIGHT }),
+  createTableCell(formatPercent(finalBudget.fundoInvestimentos / finalBudget.valorBruto), { align: AlignmentType.RIGHT })
+]}));
+
+demonstrativoRows.push(new TableRow({ children: [
+  createTableCell("Lucro"),
+  createTableCell(formatCurrency(finalBudget.lucroContabil), { align: AlignmentType.RIGHT }),
+  createTableCell(formatPercent(finalBudget.lucroContabil / finalBudget.valorBruto), { align: AlignmentType.RIGHT })
+]}));
+
+demonstrativoRows.push(new TableRow({ children: [
+  createTableCell("Receita Líquida", { bold: true }),
+  createTableCell(formatCurrency(finalBudget.receitaLiquida), { align: AlignmentType.RIGHT, bold: true }),
+  createTableCell(formatPercent(finalBudget.receitaLiquida / finalBudget.valorBruto), { align: AlignmentType.RIGHT, bold: true })
+]}));
+
+demonstrativoRows.push(new TableRow({ children: [
+  createTableCell("SUBTOTAL", { bold: true, shading: { type: ShadingType.SOLID, fill: subtotalColor } }),
+  createTableCell(formatCurrency(finalBudget.subtotalGeral), { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: subtotalColor } }),
+  createTableCell(formatPercent(finalBudget.subtotalGeral / finalBudget.valorBruto), { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: subtotalColor } }),
+]}));
+
+demonstrativoRows.push(new TableRow({ children: [
+  createTableCell("Taxa Incubação/UFPR", { color: redColor }),
+  createTableCell(formatCurrency(finalBudget.taxaIncubacaoLiquida), { align: AlignmentType.RIGHT, color: redColor }),
+  createTableCell(formatPercent(finalBudget.taxaIncubacaoLiquida / finalBudget.valorBruto), { align: AlignmentType.RIGHT, color: redColor })
+]}));
+
+demonstrativoRows.push(new TableRow({ children: [
+  createTableCell("Impostos Legais", { color: redColor }),
+  createTableCell(formatCurrency(finalBudget.impostosGov), { align: AlignmentType.RIGHT, color: redColor }),
+  createTableCell(formatPercent(finalBudget.impostosGov / finalBudget.valorBruto), { align: AlignmentType.RIGHT, color: redColor })
+]}));
+
+demonstrativoRows.push(new TableRow({ children: [
+  createTableCell("Impostos e Taxas Totais", { bold: true, color: redColor }),
+  createTableCell(formatCurrency(finalBudget.impostosTotais), { align: AlignmentType.RIGHT, bold: true, color: redColor }),
+  createTableCell(formatPercent(finalBudget.impostosTotais / finalBudget.valorBruto), { align: AlignmentType.RIGHT, bold: true, color: redColor })
+]}));
+
+demonstrativoRows.push(new TableRow({ children: [
+  createTableCell("TOTALIZAÇÃO ORÇAMENTÁRIA (Subtotal + Impostos/Taxas)", { bold: true }),
+  createTableCell(formatCurrency(finalBudget.subtotalGeral + finalBudget.impostosTotais), { bold: true, align: AlignmentType.RIGHT }),
+  createTableCell("100,00%", { bold: true, align: AlignmentType.RIGHT }),
+]}));
+
+demonstrativoRows.push(new TableRow({ children: [
+  createTableCell("CUSTO TOTAL FINAL", { bold: true, shading: { type: ShadingType.SOLID, fill: totalColor } }),
+  createTableCell(formatCurrency(finalBudget.custoTotalFinal), { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: totalColor } }),
+  createTableCell("100,00%", { bold: true, align: AlignmentType.RIGHT, shading: { type: ShadingType.SOLID, fill: totalColor } }),
+]}));
+
+
     sections.push(new Paragraph({ text: "DEMONSTRATIVO FINAL", heading: HeadingLevel.HEADING_2 }));
     sections.push(new Table({ rows: demonstrativoRows, width: { size: 100, type: WidthType.PERCENTAGE } }));
-    sections.push(new Paragraph({ text: "" }));
-
     // PARÂMETROS FINANCEIROS (espelhando o painel "Custos Operacionais" do app)
-    const paramsRows = [
+    const paramsRows = [];
+    paramsRows.push(new TableRow({
+      children: [
+        createTableCell("Parâmetro", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 40 }),
+        createTableCell("Percentual", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 20, align: AlignmentType.CENTER }),
+        createTableCell("Base de Cálculo", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 20, align: AlignmentType.CENTER }),
+        createTableCell("Valor (R$)", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 20, align: AlignmentType.CENTER }),
+      ], tableHeader: true
+    }));
+
+    paramsRows.push(new TableRow({ children: [
+      createTableCell("Fundo de Reserva"),
+      createTableCell(formatPercent((financialInputs.reserva || 0)/100), { align: AlignmentType.RIGHT }),
+      createTableCell("Custo Total Parcial", { align: AlignmentType.CENTER }),
+      createTableCell(formatCurrency(finalBudget.fundoReserva), { align: AlignmentType.RIGHT }),
+    ]}));
+
+    paramsRows.push(new TableRow({ children: [
+      createTableCell("Investimento"),
+      createTableCell(formatPercent((financialInputs.investimentos || 0)/100), { align: AlignmentType.RIGHT }),
+      createTableCell("Custo Total Parcial", { align: AlignmentType.CENTER }),
+      createTableCell(formatCurrency(finalBudget.fundoInvestimentos), { align: AlignmentType.RIGHT }),
+    ]}));
+
+    paramsRows.push(new TableRow({ children: [
+      createTableCell("Lucro"),
+      createTableCell(formatPercent((financialInputs.lucro || 0)/100), { align: AlignmentType.RIGHT }),
+      createTableCell("Custo Total Parcial", { align: AlignmentType.CENTER }),
+      createTableCell(formatCurrency(finalBudget.lucroContabil), { align: AlignmentType.RIGHT }),
+    ]}));
+
+    paramsRows.push(new TableRow({ children: [
+      createTableCell("Taxa Incubação/UFPR"),
+      createTableCell(formatPercent((financialInputs.incubacao || 0)/100), { align: AlignmentType.RIGHT }),
+      createTableCell("Valor Bruto", { align: AlignmentType.CENTER }),
+      createTableCell(formatCurrency(finalBudget.taxaIncubacaoLiquida), { align: AlignmentType.RIGHT }),
+    ]}));
+
+    paramsRows.push(new TableRow({ children: [
+      createTableCell("Impostos Legais"),
+      createTableCell(formatPercent((financialInputs.impostos || 0)/100), { align: AlignmentType.RIGHT }),
+      createTableCell("Valor Bruto", { align: AlignmentType.CENTER }),
+      createTableCell(formatCurrency(finalBudget.impostosGov), { align: AlignmentType.RIGHT }),
+    ]}));
+
+    paramsRows.push(new TableRow({ children: [
+      createTableCell("Impostos e Taxas Totais", { bold: true }),
+      createTableCell("", { align: AlignmentType.RIGHT }),
+      createTableCell("Valor Bruto", { align: AlignmentType.CENTER }),
+      createTableCell(formatCurrency(finalBudget.impostosTotais), { align: AlignmentType.RIGHT, bold: true }),
+    ]}));
+
+    paramsRows.push(new TableRow({ children: [
+      createTableCell("Gross-up Composto", { bold: true }),
+      createTableCell(`${(((finalBudget.valorBruto - finalBudget.subtotalGeral) / finalBudget.subtotalGeral) * 100).toFixed(2).replace('.', ',')}%`, { align: AlignmentType.RIGHT, bold: true }),
+      createTableCell("—", { align: AlignmentType.CENTER }),
+      createTableCell("—", { align: AlignmentType.CENTER }),
+    ]}));
+
+    sections.push(new Paragraph({ text: "PARÂMETROS FINANCEIROS", heading: HeadingLevel.HEADING_2 }));
+    sections.push(new Table({ rows: paramsRows, width: { size: 100, type: WidthType.PERCENTAGE } }));
+
+    // PARÂMETROS FINANCEIROS (espelha o painel de Custos Operacionais do app)
+    
+
+    sections.push(new Paragraph({ text: "PARÂMETROS FINANCEIROS", heading: HeadingLevel.HEADING_2 }));
+    sections.push(new Table({ rows: [
       new TableRow({
         children: [
           createTableCell("Parâmetro", { bold: true, color: whiteColor, shading: { type: ShadingType.SOLID, fill: headerColor }, width: 40 }),
@@ -618,10 +575,8 @@ const ATGCBudgetGenerator = () => {
         createTableCell("—", { align: AlignmentType.CENTER }),
         createTableCell("—", { align: AlignmentType.CENTER }),
       ]}),
-    ];
-    sections.push(new Paragraph({ text: "PARÂMETROS FINANCEIROS", heading: HeadingLevel.HEADING_2 }));
-    sections.push(new Table({ rows: paramsRows, width: { size: 100, type: WidthType.PERCENTAGE } }));
-    sections.push(new Paragraph({ text: "" }));
+    ], width: { size: 100, type: WidthType.PERCENTAGE } }));
+    
 
     const doc = new Document({
       sections: [{
