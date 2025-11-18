@@ -685,7 +685,7 @@ const ATGCBudgetGenerator = () => {
         {/* ETAPA 1: Upload */}
         {currentStep === 'upload' && (
           <div className="bg-white rounded-2xl shadow-xl p-8 border border-gray-200">
-            <h2 className="text-2xl font-bold text-gray-800 mb-6 flex items-center">
+            <h2 className="text-sm font-medium text-gray-800 mb-6 flex items-center">
               <Upload className="w-6 h-6 mr-3 text-blue-600" />
               Upload da Planilha de Custos
             </h2>
@@ -730,11 +730,11 @@ const ATGCBudgetGenerator = () => {
         {/* ETAPA 2: Informações do Projeto */}
         {currentStep === 'info' && (
           <div className="bg-white rounded-2xl shadow-xl p-8 border border-gray-200">
-            <h2 className="text-2xl font-bold text-gray-800 mb-6 flex items-center">
+            <h2 className="text-sm font-medium text-gray-800 mb-6 flex items-center">
               <FileText className="w-6 h-6 mr-3 text-indigo-600" />
               Informações do Projeto
             </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {[
                 { key: 'numeroOrcamento', label: 'Número do Orçamento', type: 'text' },
                 { key: 'nome', label: 'Nome do Projeto', type: 'text' },
@@ -790,7 +790,7 @@ const ATGCBudgetGenerator = () => {
         {currentStep === 'details' && detailedItems && (
           <div className="space-y-6">
             <div className="bg-white rounded-2xl shadow-xl p-8 border border-gray-200">
-              <h2 className="text-2xl font-bold text-gray-800 mb-6 flex items-center">
+              <h2 className="text-sm font-medium text-gray-800 mb-6 flex items-center">
                 <List className="w-6 h-6 mr-3 text-indigo-600" />
                 Detalhamento por Rubrica
               </h2>
@@ -878,7 +878,7 @@ const ATGCBudgetGenerator = () => {
           <div className="space-y-8">
             {/* Síntese por Rubrica - Apenas Totais */}
             <div className="bg-white rounded-2xl shadow-xl p-8 border border-gray-200">
-              <h2 className="text-2xl font-bold text-gray-800 mb-6 flex items-center">
+              <h2 className="text-sm font-medium text-gray-800 mb-6 flex items-center">
                 <Calculator className="w-6 h-6 mr-3 text-indigo-600" />
                 Síntese de Custos por Rubrica
               </h2>
@@ -927,13 +927,13 @@ const ATGCBudgetGenerator = () => {
               </h3>
               
               {/* Primeira Linha: Impostos Legais e Taxa de Incubação */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                 {/* Impostos Legais */}
                 <div>
-                  <label className="block text-base font-bold text-red-700 mb-3">
+                  <label className="block text-sm font-semibold text-red-700 mb-3">
                     Impostos Legais
                   </label>
-                  <div className="relative bg-red-50 border-2 border-red-300 rounded-xl p-4">
+                  <div className="relative bg-red-50 border-2 border-red-300 rounded-lg p-3">
                     <input
                       type="number"
                       step="0.01"
@@ -942,18 +942,18 @@ const ATGCBudgetGenerator = () => {
                         ...financialInputs,
                         impostos: parseFloat(e.target.value) || 0
                       })}
-                      className="w-full text-2xl font-bold text-center bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800"
+                      className="w-full text-sm font-medium text-center bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800"
                     />
-                    <span className="absolute right-6 top-1/2 transform -translate-y-1/2 text-2xl font-bold text-red-600">%</span>
+                    <span className="absolute right-6 top-1/2 transform -translate-y-1/2 text-sm font-medium text-red-600">%</span>
                   </div>
                 </div>
 
                 {/* Taxa de Incubação/UFPR */}
                 <div>
-                  <label className="block text-base font-bold text-red-700 mb-3">
+                  <label className="block text-sm font-semibold text-red-700 mb-3">
                     Taxa de Incubação/UFPR
                   </label>
-                  <div className="relative bg-red-50 border-2 border-red-300 rounded-xl p-4">
+                  <div className="relative bg-red-50 border-2 border-red-300 rounded-lg p-3">
                     <input
                       type="number"
                       step="0.01"
@@ -962,23 +962,23 @@ const ATGCBudgetGenerator = () => {
                         ...financialInputs,
                         incubacao: parseFloat(e.target.value) || 0
                       })}
-                      className="w-full text-2xl font-bold text-center bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800"
+                      className="w-full text-sm font-medium text-center bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800"
                     />
-                    <span className="absolute right-6 top-1/2 transform -translate-y-1/2 text-2xl font-bold text-red-600">%</span>
+                    <span className="absolute right-6 top-1/2 transform -translate-y-1/2 text-sm font-medium text-red-600">%</span>
                   </div>
                 </div>
               </div>
 
 
               {/* Segunda Linha: Gross-ups calculados automaticamente */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
                 {/* Gross-up Impostos Legais */}
                 <div>
-                  <label className="block text-base font-bold text-orange-700 mb-3">
+                  <label className="block text-sm font-semibold text-orange-700 mb-3">
                     Gross-up Impostos Legais (%)
                   </label>
-                  <div className="bg-orange-50 border-2 border-orange-400 rounded-xl p-4">
-                    <div className="text-3xl font-bold text-center text-orange-700">
+                  <div className="bg-orange-50 border-2 border-orange-400 rounded-lg p-3">
+                    <div className="text-lg font-semibold text-center text-orange-700">
                       {(() => {
                         const t_impostos = financialInputs.impostos / 100;
                         const grossup_impostos = t_impostos < 1 ? (t_impostos / (1 - t_impostos)) * 100 : 0;
@@ -990,11 +990,11 @@ const ATGCBudgetGenerator = () => {
 
                 {/* Gross-up Taxa de Incubação */}
                 <div>
-                  <label className="block text-base font-bold text-orange-700 mb-3">
+                  <label className="block text-sm font-semibold text-orange-700 mb-3">
                     Gross-up Incubação (%)
                   </label>
-                  <div className="bg-orange-50 border-2 border-orange-400 rounded-xl p-4">
-                    <div className="text-3xl font-bold text-center text-orange-700">
+                  <div className="bg-orange-50 border-2 border-orange-400 rounded-lg p-3">
+                    <div className="text-lg font-semibold text-center text-orange-700">
                       {(() => {
                         const t_incubacao = financialInputs.incubacao / 100;
                         const grossup_incubacao = t_incubacao < 1 ? (t_incubacao / (1 - t_incubacao)) * 100 : 0;
@@ -1006,11 +1006,11 @@ const ATGCBudgetGenerator = () => {
 
                 {/* Gross-up Composto Total */}
                 <div>
-                  <label className="block text-base font-bold text-orange-700 mb-3">
+                  <label className="block text-sm font-semibold text-orange-700 mb-3">
                     Gross-up Composto (%)
                   </label>
-                  <div className="bg-orange-50 border-2 border-orange-400 rounded-xl p-4">
-                    <div className="text-3xl font-bold text-center text-orange-700">
+                  <div className="bg-orange-50 border-2 border-orange-400 rounded-lg p-3">
+                    <div className="text-lg font-semibold text-center text-orange-700">
                       {(() => {
                         const t_impostos = financialInputs.impostos / 100;
                         const t_incubacao = financialInputs.incubacao / 100;
@@ -1024,13 +1024,13 @@ const ATGCBudgetGenerator = () => {
               </div>
 
               {/* Terceira Linha: Fundo de Reserva, Fundo de Investimento e Margem de Lucro */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {/* Fundo de Reserva */}
                 <div>
-                  <label className="block text-base font-bold text-blue-700 mb-3">
+                  <label className="block text-sm font-semibold text-blue-700 mb-3">
                     Fundo de Reserva
                   </label>
-                  <div className="relative bg-blue-50 border-2 border-blue-300 rounded-xl p-4">
+                  <div className="relative bg-blue-50 border-2 border-blue-300 rounded-lg p-3">
                     <input
                       type="number"
                       step="0.01"
@@ -1039,18 +1039,18 @@ const ATGCBudgetGenerator = () => {
                         ...financialInputs,
                         reserva: parseFloat(e.target.value) || 0
                       })}
-                      className="w-full text-2xl font-bold text-center bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800"
+                      className="w-full text-sm font-medium text-center bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800"
                     />
-                    <span className="absolute right-6 top-1/2 transform -translate-y-1/2 text-2xl font-bold text-blue-600">%</span>
+                    <span className="absolute right-6 top-1/2 transform -translate-y-1/2 text-sm font-medium text-blue-600">%</span>
                   </div>
                 </div>
 
                 {/* Fundo de Investimento */}
                 <div>
-                  <label className="block text-base font-bold text-blue-700 mb-3">
+                  <label className="block text-sm font-semibold text-blue-700 mb-3">
                     Fundo de Investimento
                   </label>
-                  <div className="relative bg-blue-50 border-2 border-blue-300 rounded-xl p-4">
+                  <div className="relative bg-blue-50 border-2 border-blue-300 rounded-lg p-3">
                     <input
                       type="number"
                       step="0.01"
@@ -1059,18 +1059,18 @@ const ATGCBudgetGenerator = () => {
                         ...financialInputs,
                         investimentos: parseFloat(e.target.value) || 0
                       })}
-                      className="w-full text-2xl font-bold text-center bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800"
+                      className="w-full text-sm font-medium text-center bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800"
                     />
-                    <span className="absolute right-6 top-1/2 transform -translate-y-1/2 text-2xl font-bold text-blue-600">%</span>
+                    <span className="absolute right-6 top-1/2 transform -translate-y-1/2 text-sm font-medium text-blue-600">%</span>
                   </div>
                 </div>
 
                 {/* Margem de Lucro */}
                 <div>
-                  <label className="block text-base font-bold text-blue-700 mb-3">
+                  <label className="block text-sm font-semibold text-blue-700 mb-3">
                     Margem de Lucro
                   </label>
-                  <div className="relative bg-blue-50 border-2 border-blue-300 rounded-xl p-4">
+                  <div className="relative bg-blue-50 border-2 border-blue-300 rounded-lg p-3">
                     <input
                       type="number"
                       step="0.01"
@@ -1079,9 +1079,9 @@ const ATGCBudgetGenerator = () => {
                         ...financialInputs,
                         lucro: parseFloat(e.target.value) || 0
                       })}
-                      className="w-full text-2xl font-bold text-center bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800"
+                      className="w-full text-sm font-medium text-center bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800"
                     />
-                    <span className="absolute right-6 top-1/2 transform -translate-y-1/2 text-2xl font-bold text-blue-600">%</span>
+                    <span className="absolute right-6 top-1/2 transform -translate-y-1/2 text-sm font-medium text-blue-600">%</span>
                   </div>
                 </div>
               </div>
@@ -1167,7 +1167,7 @@ const ATGCBudgetGenerator = () => {
                         <td className="px-4 py-4 text-base font-bold text-blue-900 text-right">
                           {formatCurrency(finalBudget.subtotalGeral)}
                         </td>
-                        <td className="px-4 py-4 text-base font-bold text-blue-700 text-right">
+                        <td className="px-4 py-4 text-sm font-semibold text-blue-700 text-right">
                           {formatPercent(finalBudget.subtotalGeral / finalBudget.valorBruto)}
                         </td>
                       </tr>
@@ -1194,7 +1194,7 @@ const ATGCBudgetGenerator = () => {
                         <td className="px-4 py-4 text-base font-bold text-red-900 text-right">
                           {formatCurrency(finalBudget.impostosTotais)}
                         </td>
-                        <td className="px-4 py-4 text-base font-bold text-red-700 text-right">
+                        <td className="px-4 py-4 text-sm font-semibold text-red-700 text-right">
                           {formatPercent(finalBudget.impostosTotais / finalBudget.valorBruto)}
                         </td>
                       </tr>
