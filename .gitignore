@@ -47,3 +47,7 @@ vite.config.js.timestamp-*.mjs
 # Claude Code worktrees e estado local
 .claude/worktrees/
 .claude/projects/
+
+# Supabase CLI - arquivos temporários
+supabase/.temp/
+supabase/.branches/
