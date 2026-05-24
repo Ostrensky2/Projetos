@@ -51,3 +51,4 @@ vite.config.js.timestamp-*.mjs
 # Supabase CLI - arquivos temporários
 supabase/.temp/
 supabase/.branches/
+supabase/backups/
