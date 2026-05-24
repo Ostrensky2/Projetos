@@ -7,6 +7,13 @@ export type CatalogItem = {
   description: string;
   unit: string;
   unitPrice: number;
+  /**
+   * UID do criador no Supabase (catalog_items.created_by).
+   * Undefined para itens do seed estático e versões antigas do app.
+   * Usado pela UI para permitir que o dono edite o próprio item.
+   * Autoridade final é a RLS na migration 004.
+   */
+  createdBy?: string;
 };
 
 export const CATALOG_ITEMS: CatalogItem[] = [

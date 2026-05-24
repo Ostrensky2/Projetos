@@ -1,17 +1,32 @@
--- Migração 004: Correção crítica de segurança
+-- Migração 004: Correção crítica de segurança + papéis (admin/member)
 --
 -- Problema corrigido: as policies de authorized_users em 003 usavam
 -- using (true) / with check (true), permitindo que QUALQUER usuário
 -- autenticado lesse, criasse, alterasse ou apagasse a lista de
 -- usuários autorizados do sistema.
 --
+-- Princípio: ninguém perde capacidades que já tinha. Admins ganham
+-- poderes adicionais. Nada destrutivo aos dados existentes.
+--
 -- Esta migração:
 --   1. Cria a tabela user_roles e marca os admins iniciais.
 --   2. Cria função helper is_admin() para uso nas policies.
---   3. Reescreve todas as policies de authorized_users para exigir admin.
---   4. Reforça policies de catalog_items: escrita só por admin
---      (mantém leitura aberta a autenticados para o app funcionar).
---   5. Mantém budgets como está (cada usuário só vê os próprios).
+--   3. Reescreve policies de authorized_users:
+--        - leitura: autenticado (mantém a UI mostrando quem tem acesso).
+--        - escrita: só admin.
+--   4. Reforça policies de catalog_items (conservador):
+--        - leitura: autenticado vê ativos; admin vê inclusive inativos.
+--        - escrita: dono do item OU admin (preserva o uso de 002).
+--        - trigger força created_by = auth.uid() se não vier preenchido.
+--   5. Cria trigger handle_new_user que:
+--        - bloqueia signup de e-mail fora de authorized_users ativo.
+--        - atribui role 'admin' aos 4 fundadores e 'member' aos demais.
+--   6. Mantém budgets como está (cada usuário só vê os próprios).
+--
+-- Migração 100% aditiva e idempotente:
+--   - Nenhum drop table, truncate, delete ou alter type.
+--   - drop policy if exists + create policy (substitui regra, não dados).
+--   - create table if not exists, insert ... on conflict do nothing.
 
 -- =========================================================
 -- 1. Tabela de papéis (roles)
@@ -143,37 +158,73 @@ to authenticated
 using (public.is_admin());
 
 -- =========================================================
--- 4. Reforço em catalog_items
---    Antes: qualquer usuário criava itens com created_by = auth.uid().
---    Agora: leitura permanece aberta a autenticados (catálogo é
---    compartilhado), escrita só admin.
+-- 4. Reforço em catalog_items (conservador)
+--
+--    Princípio: ninguém perde acesso ao que já tinha; admins ganham
+--    poderes adicionais sobre TUDO.
+--
+--    Antes (002): qualquer autenticado criava itens com
+--      created_by = auth.uid() e mexia só nos próprios.
+--
+--    Agora (004):
+--      - leitura: autenticado vê itens ativos; admin vê inclusive
+--        inativos (para auditar / reativar).
+--      - insert: autenticado pode inserir, mas created_by é forçado
+--        a auth.uid() (impede spoofing). Admin pode inserir em nome
+--        de qualquer um.
+--      - update / delete: dono do item OU admin.
 -- =========================================================
 
 drop policy if exists "Users can read all active catalog items" on public.catalog_items;
 drop policy if exists "Users can insert their own catalog items" on public.catalog_items;
 drop policy if exists "Users can update their own catalog items" on public.catalog_items;
 drop policy if exists "Users can delete their own catalog items" on public.catalog_items;
+drop policy if exists "Authenticated can read active catalog items" on public.catalog_items;
+drop policy if exists "Admins can insert catalog items" on public.catalog_items;
+drop policy if exists "Admins can update catalog items" on public.catalog_items;
+drop policy if exists "Admins can delete catalog items" on public.catalog_items;
 
 create policy "Authenticated can read active catalog items"
 on public.catalog_items for select
 to authenticated
 using (active = true or public.is_admin());
 
-create policy "Admins can insert catalog items"
+create policy "Authenticated can insert own catalog items"
 on public.catalog_items for insert
 to authenticated
-with check (public.is_admin());
+with check (auth.uid() = created_by or public.is_admin());
 
-create policy "Admins can update catalog items"
+create policy "Owner or admin can update catalog items"
 on public.catalog_items for update
 to authenticated
-using (public.is_admin())
-with check (public.is_admin());
+using (auth.uid() = created_by or public.is_admin())
+with check (auth.uid() = created_by or public.is_admin());
 
-create policy "Admins can delete catalog items"
+create policy "Owner or admin can delete catalog items"
 on public.catalog_items for delete
 to authenticated
-using (public.is_admin());
+using (auth.uid() = created_by or public.is_admin());
+
+-- Trigger: se created_by não vier preenchido em insert, força auth.uid().
+-- Complementa a policy acima — defesa em profundidade.
+create or replace function public.set_catalog_item_created_by_strict()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.created_by is null then
+    new.created_by := auth.uid();
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists catalog_items_set_created_by_strict on public.catalog_items;
+create trigger catalog_items_set_created_by_strict
+before insert on public.catalog_items
+for each row execute function public.set_catalog_item_created_by_strict();
 
 -- =========================================================
 -- 5. Seed dos admins iniciais

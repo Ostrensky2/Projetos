@@ -59,6 +59,7 @@ export function useCatalog({ user, addToast, setItems, travelInputs }: UseCatalo
         description: item.description,
         unit: item.unit,
         unitPrice: Number(item.unit_price) || 0,
+        createdBy: item.created_by ?? undefined,
       }));
       setCatalog(loaded);
       return;
@@ -97,6 +98,7 @@ export function useCatalog({ user, addToast, setItems, travelInputs }: UseCatalo
       description: "",
       unit: rubric === "PE" ? "mês" : "un",
       unitPrice: 0,
+      createdBy: user?.id,
     };
 
     setCatalog((curr) => [newItem, ...curr]);

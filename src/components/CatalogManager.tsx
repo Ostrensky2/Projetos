@@ -15,7 +15,15 @@ export function CatalogManager() {
     deleteCatalogItem,
     askConfirmation,
   } = useBudget();
-  const { isAdmin, loading: roleLoading } = useCurrentUserRole();
+  const { isAdmin, userId, loading: roleLoading } = useCurrentUserRole();
+
+  // Pode editar um item se for admin OU dono do item.
+  // A autoridade final é a RLS (migration 004); este check é só UX.
+  const canManage = (createdBy?: string) => isAdmin || (userId !== null && createdBy === userId);
+  // Botão "Novo item" disponível para qualquer autenticado — todos podem criar
+  // itens próprios (created_by será auth.uid()). Só ocultamos enquanto o
+  // papel ainda está carregando para evitar piscar.
+  const canCreate = !roleLoading;
 
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedRubric, setSelectedRubric] = useState<RubricCode | "ALL">("ALL");
@@ -39,7 +47,7 @@ export function CatalogManager() {
           <p>Gerencie o banco de dados centralizado de custos e rubricas da ATGC. Edite inline ou cadastre novos itens.</p>
         </div>
         <div className="catalog-actions-header">
-          {isAdmin ? (
+          {canCreate && (
             <button
               type="button"
               className="button primary"
@@ -47,12 +55,11 @@ export function CatalogManager() {
             >
               <Plus size={16} /> Novo Item no Catálogo
             </button>
-          ) : (
-            !roleLoading && (
-              <span className="catalog-readonly-badge" title="Somente administradores editam o catálogo">
-                <Lock size={14} /> Catálogo somente leitura
-              </span>
-            )
+          )}
+          {!isAdmin && !roleLoading && (
+            <span className="catalog-readonly-badge" title="Itens criados por outros usuários só podem ser editados pelo dono ou por um administrador">
+              <Lock size={14} /> Você só edita seus próprios itens
+            </span>
           )}
         </div>
       </div>
@@ -103,57 +110,60 @@ export function CatalogManager() {
           </div>
 
           {filteredItems.length > 0 ? (
-            filteredItems.map((item) => (
-              <div className="catalog-row" key={item.id}>
-                <span className="rubric-badge">{item.rubric}</span>
-                
-                <input
-                  value={item.category}
-                  placeholder="Grupo (ex: Insumos)"
-                  onChange={(e) => updateCatalogItem(item.id, { category: e.target.value })}
-                  disabled={!isAdmin}
-                />
+            filteredItems.map((item) => {
+              const editable = canManage(item.createdBy);
+              return (
+                <div className="catalog-row" key={item.id}>
+                  <span className="rubric-badge">{item.rubric}</span>
 
-                <input
-                  value={item.description}
-                  placeholder="Nome ou descrição detalhada"
-                  onChange={(e) => updateCatalogItem(item.id, { description: e.target.value })}
-                  disabled={!isAdmin}
-                />
+                  <input
+                    value={item.category}
+                    placeholder="Grupo (ex: Insumos)"
+                    onChange={(e) => updateCatalogItem(item.id, { category: e.target.value })}
+                    disabled={!editable}
+                  />
 
-                <input
-                  value={item.unit}
-                  placeholder="un, mês, diária"
-                  onChange={(e) => updateCatalogItem(item.id, { unit: e.target.value })}
-                  disabled={!isAdmin}
-                />
+                  <input
+                    value={item.description}
+                    placeholder="Nome ou descrição detalhada"
+                    onChange={(e) => updateCatalogItem(item.id, { description: e.target.value })}
+                    disabled={!editable}
+                  />
 
-                <CurrencyInput
-                  value={item.unitPrice}
-                  onChange={(val) => updateCatalogItem(item.id, { unitPrice: val })}
-                  disabled={!isAdmin}
-                />
+                  <input
+                    value={item.unit}
+                    placeholder="un, mês, diária"
+                    onChange={(e) => updateCatalogItem(item.id, { unit: e.target.value })}
+                    disabled={!editable}
+                  />
 
-                <div className="catalog-row-actions">
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      className="ghost-danger"
-                      onClick={() =>
-                        askConfirmation(
-                          "Excluir item do catálogo",
-                          `Deseja realmente arquivar permanentemente o item "${item.description || "Sem descrição"}"? Ele será removido também dos rascunhos de orçamentos.`,
-                          () => deleteCatalogItem(item.id)
-                        )
-                      }
-                      aria-label="Apagar item"
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  )}
+                  <CurrencyInput
+                    value={item.unitPrice}
+                    onChange={(val) => updateCatalogItem(item.id, { unitPrice: val })}
+                    disabled={!editable}
+                  />
+
+                  <div className="catalog-row-actions">
+                    {editable && (
+                      <button
+                        type="button"
+                        className="ghost-danger"
+                        onClick={() =>
+                          askConfirmation(
+                            "Excluir item do catálogo",
+                            `Deseja realmente arquivar permanentemente o item "${item.description || "Sem descrição"}"? Ele será removido também dos rascunhos de orçamentos.`,
+                            () => deleteCatalogItem(item.id)
+                          )
+                        }
+                        aria-label="Apagar item"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           ) : (
             <div className="empty-state">Nenhum item do catálogo encontrado com os filtros ativos.</div>
           )}
