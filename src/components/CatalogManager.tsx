@@ -6,6 +6,7 @@ import { RubricCode, RUBRICS } from "@/lib/budget";
 import { Search, Plus, Trash2, Lock } from "lucide-react";
 import { CurrencyInput } from "./CurrencyInput";
 import { useCurrentUserRole } from "@/lib/auth";
+import { Button, EmptyState } from "./ui";
 
 export function CatalogManager() {
   const {
@@ -48,13 +49,12 @@ export function CatalogManager() {
         </div>
         <div className="catalog-actions-header">
           {canCreate && (
-            <button
-              type="button"
-              className="button primary"
+            <Button
+              variant="primary"
               onClick={() => addCustomCatalogItem(selectedRubric === "ALL" ? "PE" : selectedRubric)}
             >
               <Plus size={16} /> Novo Item no Catálogo
-            </button>
+            </Button>
           )}
           {!isAdmin && !roleLoading && (
             <span className="catalog-readonly-badge" title="Itens criados por outros usuários só podem ser editados pelo dono ou por um administrador">
@@ -165,7 +165,7 @@ export function CatalogManager() {
               );
             })
           ) : (
-            <div className="empty-state">Nenhum item do catálogo encontrado com os filtros ativos.</div>
+            <EmptyState description="Nenhum item do catálogo encontrado com os filtros ativos." />
           )}
         </div>
       </div>

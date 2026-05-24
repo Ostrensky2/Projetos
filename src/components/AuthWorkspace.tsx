@@ -4,7 +4,8 @@ import { useState } from "react";
 import Image from "next/image";
 import { getBrowserSupabaseClient } from "@/lib/supabase";
 import { useBudget } from "./BudgetContext";
-import { Lock, Mail, Key, UserPlus, LogIn, Loader2, CheckCircle2 } from "lucide-react";
+import { Lock, Mail, Key, UserPlus, LogIn, Loader2 } from "lucide-react";
+import { Button } from "./ui";
 
 function getUserDisplayName(email: string): string {
   const e = email.trim().toLowerCase();
@@ -204,9 +205,9 @@ export function AuthWorkspace() {
                 />
               </div>
             </label>
-            <button type="submit" className="button primary auth-submit" disabled={loading}>
+            <Button type="submit" variant="primary" className="auth-submit" disabled={loading}>
               {loading ? <Loader2 className="animate-spin" size={18} /> : "Gravar Senha Definitiva"}
-            </button>
+            </Button>
           </form>
         </div>
       </div>
@@ -238,9 +239,9 @@ export function AuthWorkspace() {
                 />
               </div>
             </label>
-            <button type="submit" className="button primary auth-submit" disabled={loading}>
+            <Button type="submit" variant="primary" className="auth-submit" disabled={loading}>
               {loading ? <Loader2 className="animate-spin" size={18} /> : "Ativar e Criar Conta"}
-            </button>
+            </Button>
           </form>
         </div>
       </div>
@@ -322,7 +323,7 @@ export function AuthWorkspace() {
             </div>
           </label>
 
-          <button type="submit" className="button primary auth-submit" disabled={loading}>
+          <Button type="submit" variant="primary" className="auth-submit" disabled={loading}>
             {loading ? (
               <>
                 <Loader2 className="animate-spin" size={18} /> Processando...
@@ -336,7 +337,7 @@ export function AuthWorkspace() {
                 <UserPlus size={16} /> Cadastrar Nova Conta
               </>
             )}
-          </button>
+          </Button>
         </form>
       </div>
 

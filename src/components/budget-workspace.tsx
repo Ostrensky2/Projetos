@@ -27,6 +27,7 @@ import { AuthWorkspace } from "./AuthWorkspace";
 import { SettingsPanel } from "./SettingsPanel";
 import { BudgetProvider, useBudget, SavedBudget, FundTracking } from "./BudgetContext";
 import { ToastContainer, ConfirmModal } from "./FeedbackUI";
+import { Button, EmptyState, Notice } from "./ui";
 
 const RUBRIC_CODES = Object.keys(RUBRICS) as RubricCode[];
 
@@ -165,14 +166,14 @@ function BudgetWorkspaceInner() {
               <span className="user-email-badge" title={user.email}>
                 {user.email}
               </span>
-              <button className="button secondary logout-btn" type="button" onClick={signOut} title="Sair do sistema">
+              <Button variant="secondary" className="logout-btn" onClick={signOut} title="Sair do sistema">
                 <LogOut size={14} /> Sair
-              </button>
+              </Button>
             </div>
 
-            <button className="button secondary new-budget-button" type="button" onClick={handleNewBudget}>
+            <Button variant="secondary" className="new-budget-button" onClick={handleNewBudget}>
               <FilePlus size={16} /> Novo Orçamento
-            </button>
+            </Button>
           </div>
 
           <div className="summary-strip">
@@ -291,15 +292,15 @@ function BudgetWorkspaceInner() {
                     </p>
                   </div>
                   <div className="module-actions-row">
-                    <button className="button primary" type="button" onClick={() => addCustomCatalogItem(activeRubric)}>
+                    <Button variant="primary" onClick={() => addCustomCatalogItem(activeRubric)}>
                       <PlusIcon /> Novo item
-                    </button>
-                    <button className="button secondary" type="button" onClick={() => selectAllActiveCatalog(activeRubric)}>
+                    </Button>
+                    <Button variant="secondary" onClick={() => selectAllActiveCatalog(activeRubric)}>
                       Selecionar todos
-                    </button>
-                    <button className="button secondary" type="button" onClick={() => deselectAllActiveCatalog(activeRubric)}>
+                    </Button>
+                    <Button variant="secondary" onClick={() => deselectAllActiveCatalog(activeRubric)}>
                       Desselecionar todos
-                    </button>
+                    </Button>
                   </div>
                 </div>
 
@@ -347,14 +348,14 @@ function BudgetWorkspaceInner() {
             <section className="box">
               <h3>Saídas</h3>
               <div className="actions vertical">
-                <button className="button secondary save-orcamento-btn" type="button" onClick={() => saveLocalDraft("Orçamento salvo com sucesso!")}>
+                <Button variant="secondary" className="save-orcamento-btn" onClick={() => saveLocalDraft("Orçamento salvo com sucesso!")}>
                   <Save size={16} /> Salvar Orçamento
-                </button>
+                </Button>
               </div>
               <small className="sync-cloud-status">
                 {syncing ? "Sincronizando em nuvem..." : "Salvamento local e em nuvem ativo"}
               </small>
-              {calculation.validationError && <div className="notice danger">{calculation.validationError}</div>}
+              {calculation.validationError && <Notice tone="danger">{calculation.validationError}</Notice>}
             </section>
           </aside>
         </section>
@@ -563,7 +564,7 @@ function FundsAndFeesModule({
           </section>
         </>
       ) : (
-        <div className="empty-state">Aprove um orçamento em Salvos para abastecer Fundos e taxas.</div>
+        <EmptyState description="Aprove um orçamento em Salvos para abastecer Fundos e taxas." />
       )}
     </div>
   );
@@ -644,7 +645,7 @@ function QuickTotalsPanel({ calculation, itemCount }: { calculation: ReturnType<
       <Metric label="Custo total" value={formatCurrency(calculation.subtotal)} muted />
       <Metric label="Parâmetros" value={formatCurrency(calculation.grossTotal - calculation.subtotal)} muted />
       <Metric label="Total final" value={formatCurrency(calculation.grossTotal)} muted />
-      {calculation.validationError && <div className="notice danger">{calculation.validationError}</div>}
+      {calculation.validationError && <Notice tone="danger">{calculation.validationError}</Notice>}
     </section>
   );
 }

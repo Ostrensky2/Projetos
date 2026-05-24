@@ -15,6 +15,7 @@ import {
 import { BudgetStatus, formatCurrency } from "@/lib/budget";
 import { exportBudgetDocx, exportBudgetXlsx } from "@/lib/exporters";
 import { SavedBudget, useBudget } from "./BudgetContext";
+import { Button, EmptyState } from "./ui";
 
 export function SavedList() {
   const {
@@ -170,37 +171,37 @@ export function SavedList() {
                 </div>
                 
                 <div className="saved-actions-grid">
-                  <button
-                    className="button secondary mini-action-btn"
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    className="mini-action-btn"
                     onClick={() => loadSavedBudget(budget)}
                     title="Carregar orçamento no painel de edição"
                   >
                     <FolderOpen size={14} /> Editar
-                  </button>
-                  
-                  <button
-                    className="button secondary mini-action-btn"
-                    type="button"
+                  </Button>
+
+                  <Button
+                    variant="secondary"
+                    className="mini-action-btn"
                     onClick={() => duplicateBudget(budget)}
                     title="Criar cópia idêntica editável com nova numeração"
                   >
                     <Copy size={14} /> Duplicar
-                  </button>
+                  </Button>
 
-                  <button
-                    className="button secondary mini-action-btn"
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    className="mini-action-btn"
                     onClick={() => createNewVersion(budget)}
                     title="Criar nova versão sequencial (ex: V1 -> V2)"
                   >
                     <GitBranch size={14} /> Versão
-                  </button>
+                  </Button>
 
                   <div className="export-buttons-group">
-                    <button
-                      className="button primary icon-button"
-                      type="button"
+                    <Button
+                      variant="primary"
+                      className="icon-button"
                       onClick={async () => {
                         const { calculateBudget } = await import("@/lib/budget");
                         const calc = calculateBudget(budget.items, budget.rates);
@@ -210,11 +211,11 @@ export function SavedList() {
                       aria-label="Exportar XLSX"
                     >
                       <FileSpreadsheet size={14} />
-                    </button>
-                    
-                    <button
-                      className="button primary icon-button"
-                      type="button"
+                    </Button>
+
+                    <Button
+                      variant="primary"
+                      className="icon-button"
                       onClick={async () => {
                         const { calculateBudget } = await import("@/lib/budget");
                         const calc = calculateBudget(budget.items, budget.rates);
@@ -224,12 +225,12 @@ export function SavedList() {
                       aria-label="Exportar DOCX"
                     >
                       <Download size={14} />
-                    </button>
+                    </Button>
                   </div>
-                  
-                  <button
-                    className="ghost-danger icon-only-danger"
-                    type="button"
+
+                  <Button
+                    variant="ghost-danger"
+                    className="icon-only-danger"
                     onClick={() =>
                       askConfirmation(
                         "Excluir Orçamento permanentemente",
@@ -240,13 +241,13 @@ export function SavedList() {
                     aria-label="Excluir orçamento salvo"
                   >
                     <Trash2 size={16} />
-                  </button>
+                  </Button>
                 </div>
               </div>
             );
           })
         ) : (
-          <div className="empty-state">Nenhum orçamento encontrado para os critérios de busca.</div>
+          <EmptyState description="Nenhum orçamento encontrado para os critérios de busca." />
         )}
       </div>
 
