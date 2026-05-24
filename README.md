@@ -1,12 +1,37 @@
-# React + Vite
+# ATGC Orcamentos
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Aplicativo web para elaboracao operacional de orcamentos da ATGC Genetica Ambiental.
 
-Currently, two official plugins are available:
+## Funcoes desta primeira base
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+- Importa a planilha atual de custos com abas `PE`, `MC`, `MP`, `ST`, `VD` e `OU`.
+- Inclui catalogo inicial de itens e valores extraido de `Custos.xlsx`.
+- Permite adicionar itens por rubrica usando dropdowns do catalogo.
+- Permite cadastrar e atualizar itens, quantidades e precos diretamente no app.
+- Permite ajustar valores do catalogo dentro do rascunho local.
+- Calcula custo parcial, fundos, lucro, impostos, taxa de incubacao e total final.
+- Exporta XLSX e DOCX.
+- Salva rascunho localmente no navegador.
+- Deixa Supabase preparado para persistencia em nuvem.
 
-## Expanding the ESLint configuration
+## Desenvolvimento
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+```bash
+npm install
+npm run dev
+```
+
+Abra `http://localhost:3000`.
+
+## Supabase
+
+1. Rode o SQL em `supabase/migrations/001_initial_schema.sql` no projeto Supabase.
+2. Copie `.env.example` para `.env.local`.
+3. Preencha:
+
+```bash
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
+```
+
+Nao grave senhas ou chaves privadas no repositorio.
