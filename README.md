@@ -71,6 +71,12 @@ As migrações ficam em `supabase/migrations/` e devem ser aplicadas em ordem:
 | `002_create_catalog_table.sql` | Cria `catalog_items`, trigger de `created_by` em `budgets`. |
 | `003_authorized_users.sql` | Cria `authorized_users` e seeds dos fundadores. |
 | `004_fix_authorized_users_rls.sql` | **Correção crítica de segurança.** Cria `user_roles` + `is_admin()`, restringe escrita em `authorized_users` e `catalog_items` a admin, e bloqueia signup de e-mails fora da lista via trigger em `auth.users`. |
+| `005_normalize_clients_and_coordinators.sql` | Cria `clients` e `coordinators`, adiciona FKs opcionais em `budgets` e mantém as referências sincronizadas por trigger. |
+| `006_normalize_budget_items.sql` | Cria `budget_items` como espelho normalizado de `budgets.items` para relatórios e filtros SQL. |
+| `007_budget_versions.sql` | Cria `budget_versions`; cada insert/update em `budgets` gera uma versão imutável. |
+| `008_audit_log.sql` | Cria `audit_log` e registra alterações em `budgets`. |
+| `009_server_side_budget_numbering.sql` | Gera `ORC-AAAA-NNNN` no Postgres para evitar colisões concorrentes. |
+| `010_reporting_indexes_and_extensions.sql` | Adiciona índices de relatório e tenta habilitar `pgcrypto`/`pgsodium` quando disponível. |
 
 ### Aplicar uma nova migração
 
@@ -88,16 +94,24 @@ supabase db push
 
 Antes de aplicar em produção, **sempre** confira o backup mais recente no painel.
 
+Depois de aplicar, rode **Supabase Advisors** no painel e confira que não há issues críticas de RLS/segurança.
+
 ---
 
 ## Modelo de dados (resumo)
 
 - `budgets` — orçamentos; `items`/`rates`/`calculation` em JSONB. RLS: cada usuário só vê os próprios (`created_by = auth.uid()`).
+- `clients` / `coordinators` — cadastros normalizados derivados de `budgets.client` e `budgets.coordinator`.
+- `budget_items` — espelho normalizado de `budgets.items`; o JSONB segue como snapshot histórico.
+- `budget_versions` — linha do tempo imutável de versões de cada orçamento.
+- `audit_log` — registro de insert/update/delete em `budgets`; leitura restrita a admin ou ao próprio ator.
 - `catalog_items` — catálogo compartilhado. Leitura para autenticados; escrita só admin.
 - `authorized_users` — lista de quem pode usar o sistema. Leitura para autenticados; escrita só admin.
 - `user_roles` — `{user_id, role}` onde `role ∈ {admin, member}`. Cada usuário lê só o próprio; escrita só admin.
 
 Helper SQL `public.is_admin()` é o ponto único de verdade para "é admin".
+
+Fonte única do catálogo: em produção, `catalog_items` no Supabase é a verdade operacional. `src/data/catalog.ts` deve ser tratado como seed/fallback local e snapshot inicial para popular banco vazio.
 
 ---
 
@@ -106,6 +120,7 @@ Helper SQL `public.is_admin()` é o ponto único de verdade para "é admin".
 - Pushes em `main` disparam build na Vercel.
 - O CI no GitHub (`.github/workflows/ci.yml`) roda typecheck + testes + build em PRs e pushes para `main`.
 - Variáveis de ambiente vão em **Vercel → Project → Settings → Environment Variables**.
+- Preview deploys devem ficar protegidos em **Vercel → Project → Settings → Deployment Protection** (Basic Auth, SSO ou allowlist). URLs `*.vercel.app` de preview são públicas se essa proteção não estiver ativa.
 
 ---
 
@@ -138,9 +153,10 @@ supabase/
 
 Ordem priorizada (ver histórico de conversas / `git log` para contexto):
 
-1. Normalizar `budget_items`, `clients`, `coordinators` em tabelas próprias.
-2. Versionamento de orçamento (`budget_versions`).
-3. Numeração automática de orçamento.
-4. Refactor de `BudgetContext` e `budget-workspace` em hooks menores + rotas Next.js.
-5. Dashboard real consumindo SQL agregado.
-6. Exportação PDF e link público de aprovação read-only.
+1. Aplicar migrations `004` a `010` no Supabase de produção.
+2. Rodar Supabase Advisors e revisar issues críticas.
+3. Proteger preview deploys da Vercel.
+4. Refatorar UI para consumir `clients`, `coordinators`, `budget_items` e `budget_versions` diretamente.
+5. Refactor de `BudgetContext` e `budget-workspace` em hooks menores + rotas Next.js.
+6. Dashboard real consumindo SQL agregado.
+7. Exportação PDF e link público de aprovação read-only.

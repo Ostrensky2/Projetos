@@ -1,6 +1,6 @@
 npm run dev
 
-http://localhost:5173/
+http://localhost:3000/
 
 
 
@@ -9,12 +9,6 @@ Rodar o programa:
 # **npm run dev**
 
 (janela 1)
-
-
-
-# **npm run electron:start**
-
-(janela 2)
 
 
 
