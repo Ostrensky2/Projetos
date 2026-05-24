@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Users, UserPlus, KeyRound, Mail, Trash2, ShieldCheck, Lock, RefreshCw, Loader2, CheckCircle2 } from "lucide-react";
 import { getBrowserSupabaseClient } from "@/lib/supabase";
 import { useBudget } from "./BudgetContext";
+import { useCurrentUserRole } from "@/lib/auth";
 
 const INITIAL_PASSWORD = "ATGC26";
 
@@ -19,6 +20,7 @@ type AuthorizedUser = {
 
 export function SettingsPanel() {
   const { user, addToast, askConfirmation } = useBudget();
+  const { isAdmin, loading: roleLoading } = useCurrentUserRole();
   const [users, setUsers] = useState<AuthorizedUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [newName, setNewName] = useState("");
@@ -294,57 +296,64 @@ export function SettingsPanel() {
         </form>
       </section>
 
-      <section className="settings-section">
-        <h3><UserPlus size={16} /> Cadastrar novo usuário autorizado</h3>
-        <form className="settings-add-form" onSubmit={handleAddUser}>
-          <label>
-            Nome completo
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Ex.: Maria da Silva"
-              required
-              disabled={creating}
-            />
-          </label>
-          <label>
-            E-mail
-            <input
-              type="email"
-              value={newEmail}
-              onChange={(e) => setNewEmail(e.target.value)}
-              placeholder="nome@dominio.com"
-              required
-              disabled={creating}
-            />
-          </label>
-          <button className="button primary" type="submit" disabled={creating}>
-            {creating ? <><Loader2 size={14} className="spin" /> Cadastrando...</> : <><UserPlus size={14} /> Cadastrar</>}
-          </button>
-        </form>
-        <small className="muted">
-          O novo usuário será criado com a senha inicial <strong>{INITIAL_PASSWORD}</strong> e deverá cadastrar
-          uma senha definitiva no primeiro acesso.
-        </small>
-      </section>
+      {isAdmin && (
+        <section className="settings-section">
+          <h3><UserPlus size={16} /> Cadastrar novo usuário autorizado</h3>
+          <form className="settings-add-form" onSubmit={handleAddUser}>
+            <label>
+              Nome completo
+              <input
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Ex.: Maria da Silva"
+                required
+                disabled={creating}
+              />
+            </label>
+            <label>
+              E-mail
+              <input
+                type="email"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="nome@dominio.com"
+                required
+                disabled={creating}
+              />
+            </label>
+            <button className="button primary" type="submit" disabled={creating}>
+              {creating ? <><Loader2 size={14} className="spin" /> Cadastrando...</> : <><UserPlus size={14} /> Cadastrar</>}
+            </button>
+          </form>
+          <small className="muted">
+            O novo usuário será criado com a senha inicial <strong>{INITIAL_PASSWORD}</strong> e deverá cadastrar
+            uma senha definitiva no primeiro acesso.
+          </small>
+        </section>
+      )}
 
       <section className="settings-section">
-        <h3><Users size={16} /> Usuários autorizados ({users.length})</h3>
+        <h3>
+          <Users size={16} /> Usuários autorizados ({users.length})
+          {!isAdmin && !roleLoading && (
+            <span className="settings-readonly-badge"><Lock size={12} /> somente leitura</span>
+          )}
+        </h3>
         {loading ? (
           <div className="settings-loading"><Loader2 size={18} className="spin" /> Carregando...</div>
         ) : users.length === 0 ? (
           <div className="empty-state">Nenhum usuário autorizado cadastrado.</div>
         ) : (
           <div className="settings-user-table">
-            <div className="settings-user-head">
+            <div className={`settings-user-head ${isAdmin ? "" : "settings-user-head--readonly"}`}>
               <span>Nome</span>
               <span>E-mail</span>
               <span>Situação</span>
-              <span>Ações</span>
+              {isAdmin && <span>Ações</span>}
             </div>
             {users.map((u) => (
-              <div key={u.id} className={`settings-user-row ${u.active ? "" : "inactive"}`}>
+              <div key={u.id} className={`settings-user-row ${u.active ? "" : "inactive"} ${isAdmin ? "" : "settings-user-row--readonly"}`}>
                 <span><strong>{u.name}</strong></span>
                 <span><Mail size={12} /> {u.email}</span>
                 <span className="settings-user-status">
@@ -355,20 +364,22 @@ export function SettingsPanel() {
                   )}
                   {!u.active && <em className="status-inactive">Inativo</em>}
                 </span>
-                <span className="settings-user-actions">
-                  <button className="button secondary small" type="button" onClick={() => handleResetPassword(u)} title="Enviar e-mail de redefinição">
-                    <KeyRound size={12} /> Resetar
-                  </button>
-                  <button className="button secondary small" type="button" onClick={() => handleResetToInitial(u)} title="Marcar para usar senha padrão ATGC26">
-                    <ShieldCheck size={12} /> Senha padrão
-                  </button>
-                  <button className="button secondary small" type="button" onClick={() => handleToggleActive(u)}>
-                    {u.active ? "Desativar" : "Ativar"}
-                  </button>
-                  <button className="button danger small" type="button" onClick={() => handleRemoveUser(u)}>
-                    <Trash2 size={12} /> Remover
-                  </button>
-                </span>
+                {isAdmin && (
+                  <span className="settings-user-actions">
+                    <button className="button secondary small" type="button" onClick={() => handleResetPassword(u)} title="Enviar e-mail de redefinição">
+                      <KeyRound size={12} /> Resetar
+                    </button>
+                    <button className="button secondary small" type="button" onClick={() => handleResetToInitial(u)} title="Marcar para usar senha padrão ATGC26">
+                      <ShieldCheck size={12} /> Senha padrão
+                    </button>
+                    <button className="button secondary small" type="button" onClick={() => handleToggleActive(u)}>
+                      {u.active ? "Desativar" : "Ativar"}
+                    </button>
+                    <button className="button danger small" type="button" onClick={() => handleRemoveUser(u)}>
+                      <Trash2 size={12} /> Remover
+                    </button>
+                  </span>
+                )}
               </div>
             ))}
           </div>
@@ -452,6 +463,26 @@ export function SettingsPanel() {
           gap: 12px;
           grid-template-columns: 1.5fr 2fr 1.2fr 2.2fr;
           padding: 10px 14px;
+        }
+        .settings-user-head--readonly,
+        .settings-user-row--readonly {
+          grid-template-columns: 1.5fr 2fr 1.2fr;
+        }
+        .settings-readonly-badge {
+          align-items: center;
+          background: var(--warning-light);
+          border: 1px solid rgba(245, 158, 11, 0.25);
+          border-radius: 9999px;
+          color: #b45309;
+          display: inline-flex;
+          font-size: 10px;
+          font-weight: 700;
+          gap: 4px;
+          margin-left: 8px;
+          padding: 3px 10px;
+          letter-spacing: 0.03em;
+          text-transform: uppercase;
+          vertical-align: middle;
         }
         .settings-user-head {
           background: #f1f5f9;

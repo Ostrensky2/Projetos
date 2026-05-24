@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { useBudget } from "./BudgetContext";
 import { RubricCode, RUBRICS } from "@/lib/budget";
-import { Search, Plus, Trash2, CheckCircle, RefreshCw } from "lucide-react";
+import { Search, Plus, Trash2, Lock } from "lucide-react";
 import { CurrencyInput } from "./CurrencyInput";
+import { useCurrentUserRole } from "@/lib/auth";
 
 export function CatalogManager() {
   const {
@@ -14,6 +15,7 @@ export function CatalogManager() {
     deleteCatalogItem,
     askConfirmation,
   } = useBudget();
+  const { isAdmin, loading: roleLoading } = useCurrentUserRole();
 
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedRubric, setSelectedRubric] = useState<RubricCode | "ALL">("ALL");
@@ -37,13 +39,21 @@ export function CatalogManager() {
           <p>Gerencie o banco de dados centralizado de custos e rubricas da ATGC. Edite inline ou cadastre novos itens.</p>
         </div>
         <div className="catalog-actions-header">
-          <button
-            type="button"
-            className="button primary"
-            onClick={() => addCustomCatalogItem(selectedRubric === "ALL" ? "PE" : selectedRubric)}
-          >
-            <Plus size={16} /> Novo Item no Catálogo
-          </button>
+          {isAdmin ? (
+            <button
+              type="button"
+              className="button primary"
+              onClick={() => addCustomCatalogItem(selectedRubric === "ALL" ? "PE" : selectedRubric)}
+            >
+              <Plus size={16} /> Novo Item no Catálogo
+            </button>
+          ) : (
+            !roleLoading && (
+              <span className="catalog-readonly-badge" title="Somente administradores editam o catálogo">
+                <Lock size={14} /> Catálogo somente leitura
+              </span>
+            )
+          )}
         </div>
       </div>
 
@@ -101,40 +111,46 @@ export function CatalogManager() {
                   value={item.category}
                   placeholder="Grupo (ex: Insumos)"
                   onChange={(e) => updateCatalogItem(item.id, { category: e.target.value })}
+                  disabled={!isAdmin}
                 />
-                
+
                 <input
                   value={item.description}
                   placeholder="Nome ou descrição detalhada"
                   onChange={(e) => updateCatalogItem(item.id, { description: e.target.value })}
+                  disabled={!isAdmin}
                 />
-                
+
                 <input
                   value={item.unit}
                   placeholder="un, mês, diária"
                   onChange={(e) => updateCatalogItem(item.id, { unit: e.target.value })}
+                  disabled={!isAdmin}
                 />
 
                 <CurrencyInput
                   value={item.unitPrice}
                   onChange={(val) => updateCatalogItem(item.id, { unitPrice: val })}
+                  disabled={!isAdmin}
                 />
 
                 <div className="catalog-row-actions">
-                  <button
-                    type="button"
-                    className="ghost-danger"
-                    onClick={() =>
-                      askConfirmation(
-                        "Excluir item do catálogo",
-                        `Deseja realmente arquivar permanentemente o item "${item.description || "Sem descrição"}"? Ele será removido também dos rascunhos de orçamentos.`,
-                        () => deleteCatalogItem(item.id)
-                      )
-                    }
-                    aria-label="Apagar item"
-                  >
-                    <Trash2 size={16} />
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="ghost-danger"
+                      onClick={() =>
+                        askConfirmation(
+                          "Excluir item do catálogo",
+                          `Deseja realmente arquivar permanentemente o item "${item.description || "Sem descrição"}"? Ele será removido também dos rascunhos de orçamentos.`,
+                          () => deleteCatalogItem(item.id)
+                        )
+                      }
+                      aria-label="Apagar item"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
                 </div>
               </div>
             ))
@@ -154,6 +170,22 @@ export function CatalogManager() {
         .catalog-actions-header {
           display: flex;
           gap: 8px;
+          align-items: center;
+        }
+
+        .catalog-readonly-badge {
+          align-items: center;
+          background: var(--warning-light);
+          border: 1px solid rgba(245, 158, 11, 0.25);
+          border-radius: 9999px;
+          color: #b45309;
+          display: inline-flex;
+          font-size: var(--font-xs);
+          font-weight: 700;
+          gap: 6px;
+          padding: 6px 12px;
+          letter-spacing: 0.03em;
+          text-transform: uppercase;
         }
 
         .catalog-filter-bar {
