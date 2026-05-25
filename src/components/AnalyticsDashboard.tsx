@@ -17,186 +17,65 @@ export function AnalyticsDashboard({
 }: AnalyticsDashboardProps) {
   const economicTotal = calculation.grossTotal - calculation.subtotal;
   const largestRubric = [...calculation.summaries].sort((a, b) => b.total - a.total)[0];
-  
-  const compositionItems = [
-    {
-      key: "direct-costs",
-      label: "Custos diretos",
-      value: calculation.subtotal,
-      share: calculation.grossTotal > 0 ? (calculation.subtotal / calculation.grossTotal) * 100 : 0,
-    },
-    ...calculation.economicParameters.map((parameter) => ({
-      key: parameter.key,
-      label: parameter.label,
-      value: parameter.amount,
-      share: calculation.grossTotal > 0 ? (parameter.amount / calculation.grossTotal) * 100 : 0,
-    })),
-  ];
 
   return (
     <div className="analytics-module">
       <div className="module-header">
         <div>
           <h2>Parâmetros Econômicos</h2>
-          <p>Analise o custo total, os acréscimos econômicos, a participação das rubricas e o efeito real sobre o projeto.</p>
+          <p>Configure markup, gross-up, impostos e fundos sobre a mesma base operacional do orçamento.</p>
         </div>
       </div>
 
       <div className="analytics-content">
-        <section className="dashboard-grid economic-summary-grid">
-          <Metric label="Custo direto" value={formatCurrency(calculation.subtotal)} muted />
-          <Metric label="Acréscimos" value={formatCurrency(economicTotal)} muted />
-          <Metric
-            label="Total final"
-            value={formatCurrency(calculation.grossTotal)}
-            muted
-            className="metric-highlight"
+        <section className="kpi-grid" aria-label="Indicadores do orçamento">
+          <Kpi label="Custo direto" value={formatCurrency(calculation.subtotal)} />
+          <Kpi label="Acréscimos" value={formatCurrency(economicTotal)} />
+          <Kpi label="Total final" value={formatCurrency(calculation.grossTotal)} tone="primary" />
+          <Kpi label="Markup" value={formatPercent(calculation.markupRate)} />
+          <Kpi
+            label="Gross-up"
+            value={`${calculation.grossUpFactor.toFixed(4).replace(".", ",")}x`}
           />
-          <Metric label="Markup" value={formatPercent(calculation.markupRate)} muted />
-          <Metric label="Gross-up" value={`${calculation.grossUpFactor.toFixed(4).replace(".", ",")}x`} muted />
-          <Metric
+          <Kpi
             label="Maior rubrica"
             value={largestRubric ? `${largestRubric.code} · ${formatPercent(largestRubric.finalShare)}` : "-"}
-            muted
           />
         </section>
 
-        <section className="analytics-split-row top-split-row">
-          <CompositionPanel compositionItems={compositionItems} itemCount={itemCount} />
-          <FinancialTotalsTable calculation={calculation} />
+        <section className="analytics-split">
+          <ParametersCard
+            rates={rates}
+            calculation={calculation}
+            onChange={onChange}
+          />
+          <RubricCard calculation={calculation} itemCount={itemCount} />
         </section>
 
-        <section className="analytics-split-row bottom-split-row">
-          <DemonstrativePanel calculation={calculation} itemCount={itemCount} />
-          <EconomicParametersPanel rates={rates} calculation={calculation} onChange={onChange} />
-        </section>
+        <ConsolidatedCard calculation={calculation} itemCount={itemCount} />
       </div>
     </div>
   );
 }
 
-function Metric({ label, value, muted = false, className = "" }: { label: string; value: string; muted?: boolean; className?: string }) {
-  return (
-    <div className={`${muted ? "metric muted" : "metric"} ${className}`.trim()}>
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  );
-}
-
-function CompositionPanel({
-  compositionItems,
-  itemCount,
+function Kpi({
+  label,
+  value,
+  tone = "default",
 }: {
-  compositionItems: Array<{ key: string; label: string; value: number; share: number }>;
-  itemCount: number;
+  label: string;
+  value: string;
+  tone?: "default" | "primary";
 }) {
   return (
-    <section className="analytics-section composition-section">
-      <div className="section-title-row">
-        <h3>Composição do valor final</h3>
-        <span>{itemCount} itens selecionados</span>
-      </div>
-      <div className="stacked-composition" aria-label="Composição percentual do valor final">
-        {compositionItems.map((item) => (
-          <span
-            key={item.key}
-            className={`stacked-segment stacked-segment-${item.key}`}
-            style={{ width: `${Math.max(0, Math.min(100, item.share))}%` }}
-            title={`${item.label}: ${formatCurrency(item.value)} (${formatPercent(item.share)})`}
-          />
-        ))}
-      </div>
-      <div className="composition-bars compact">
-        {compositionItems.map((item) => (
-          <CompositionBar key={item.key} label={item.label} value={item.value} share={item.share} />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function CompositionBar({ label, value, share }: { label: string; value: number; share: number }) {
-  return (
-    <div className="composition-row">
-      <div className="composition-row-top">
-        <strong>{label}</strong>
-        <span>
-          {formatCurrency(value)} · {formatPercent(share)}
-        </span>
-      </div>
-      <div className="composition-track">
-        <span style={{ width: `${Math.max(0, Math.min(100, share))}%` }} />
-      </div>
+    <div className={tone === "primary" ? "kpi kpi--primary" : "kpi"}>
+      <span className="kpi__label">{label}</span>
+      <span className="kpi__value">{value}</span>
     </div>
   );
 }
 
-function FinancialTotalsTable({ calculation }: { calculation: BudgetCalculation }) {
-  const rows = [
-    { label: "Custos totais", value: calculation.subtotal },
-    { label: "Impostos e incubação", value: calculation.taxesTotal },
-    { label: "Fundo de Reserva", value: calculation.reserveFund },
-    { label: "Fundo de Investimento", value: calculation.investmentFund },
-    { label: "Lucro", value: calculation.profit },
-    { label: "Total final do projeto", value: calculation.grossTotal, total: true },
-  ];
-
-  return (
-    <section className="analytics-section financial-table-section">
-      <div className="section-title-row">
-        <h3>Tabela financeira consolidada</h3>
-        <span>Valores em R$</span>
-      </div>
-      <div className="financial-table">
-        <div className="financial-table-head">
-          <span>Componente</span>
-          <span>Valor</span>
-          <span>% final</span>
-        </div>
-        {rows.map((row) => (
-          <div className={row.total ? "financial-table-row total" : "financial-table-row"} key={row.label}>
-            <span>{row.label}</span>
-            <strong>{formatCurrency(row.value)}</strong>
-            <strong>{formatPercent(calculation.grossTotal > 0 ? (row.value / calculation.grossTotal) * 100 : 0)}</strong>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function DemonstrativePanel({ calculation, itemCount }: { calculation: BudgetCalculation; itemCount: number }) {
-  return (
-    <section className="box demonstrative-box analytics-card">
-      <div className="section-title-row">
-        <h3>Rubricas / demonstrativo</h3>
-        <span>{itemCount} itens</span>
-      </div>
-      <div className="summary-list">
-        <div className="summary-list-head">
-          <span>Rubrica</span>
-          <span>Itens</span>
-          <span>Custo</span>
-          <span>% final</span>
-        </div>
-        {calculation.summaries.map((summary) => (
-          <div className="summary-list-row" key={summary.code}>
-            <span>
-              <strong>{summary.code}</strong>
-              <em>{summary.label}</em>
-            </span>
-            <strong>{summary.count}</strong>
-            <strong>{formatCurrency(summary.total)}</strong>
-            <strong>{formatPercent(summary.finalShare)}</strong>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function EconomicParametersPanel({
+function ParametersCard({
   rates,
   calculation,
   onChange,
@@ -206,55 +85,189 @@ function EconomicParametersPanel({
   onChange: (key: keyof BudgetRates, value: number) => void;
 }) {
   return (
-    <section className="box parameters-box analytics-card">
-      <h3>Impostos, taxas e fundos</h3>
-      <div className="parameter-totals">
-        <Metric label="Markup nominal" value={formatPercent(calculation.markupRate)} muted />
-        <Metric label="Fator gross-up" value={`${calculation.grossUpFactor.toFixed(4).replace(".", ",")}x`} muted />
-      </div>
-      <div className="parameter-head">
-        <span>Parâmetro</span>
-        <span>Entrada %</span>
-        <span>Valor</span>
-        <span>Efetivo</span>
-      </div>
-      <div className="parameter-list">
+    <section className="ana-card">
+      <header className="ana-card__head">
+        <div>
+          <h3 className="ana-card__title">Impostos, taxas e fundos</h3>
+          <p className="ana-card__subtitle">Entradas percentuais aplicadas por gross-up</p>
+        </div>
+      </header>
+
+      <div className="params-table" role="table">
+        <div className="params-table__head" role="row">
+          <span>Parâmetro</span>
+          <span>Entrada %</span>
+          <span>Valor</span>
+          <span>Efetivo</span>
+        </div>
         {calculation.economicParameters.map((parameter) => (
-          <ParameterField
-            key={parameter.key}
-            parameter={parameter}
-            value={rates[parameter.key as keyof BudgetRates]}
-            onChange={(value) => onChange(parameter.key as keyof BudgetRates, value)}
-          />
+          <div className="params-table__row" key={parameter.key} role="row">
+            <span className="params-table__label">{parameter.label}</span>
+            <span className="params-table__input">
+              <input
+                aria-label={parameter.label}
+                type="number"
+                min={0}
+                max={99.99}
+                step="0.01"
+                value={rates[parameter.key as keyof BudgetRates]}
+                onChange={(event) =>
+                  onChange(parameter.key as keyof BudgetRates, Number(event.target.value) || 0)
+                }
+              />
+            </span>
+            <span className="params-table__money">{formatCurrency(parameter.amount)}</span>
+            <span className="params-table__pct">{formatPercent(parameter.effectiveRate)}</span>
+          </div>
         ))}
+      </div>
+
+      <footer className="ana-card__foot">
+        <div className="ana-card__foot-item">
+          <span>Markup nominal</span>
+          <strong>{formatPercent(calculation.markupRate)}</strong>
+        </div>
+        <div className="ana-card__foot-divider" aria-hidden="true" />
+        <div className="ana-card__foot-item">
+          <span>Fator gross-up</span>
+          <strong>{calculation.grossUpFactor.toFixed(4).replace(".", ",")}x</strong>
+        </div>
+      </footer>
+    </section>
+  );
+}
+
+function RubricCard({
+  calculation,
+  itemCount,
+}: {
+  calculation: BudgetCalculation;
+  itemCount: number;
+}) {
+  const maxShare = Math.max(1, ...calculation.summaries.map((s) => s.finalShare));
+
+  return (
+    <section className="ana-card">
+      <header className="ana-card__head">
+        <div>
+          <h3 className="ana-card__title">Composição por rubrica</h3>
+          <p className="ana-card__subtitle">{itemCount} itens classificados</p>
+        </div>
+      </header>
+
+      <div className="rubric-table" role="table">
+        <div className="rubric-table__head" role="row">
+          <span>Rubrica</span>
+          <span>Itens</span>
+          <span>Custo</span>
+          <span>% Final</span>
+        </div>
+        {calculation.summaries.map((summary) => {
+          const widthShare = (summary.finalShare / maxShare) * 100;
+          return (
+            <div className="rubric-table__row" key={summary.code} role="row">
+              <span className="rubric-table__name">
+                <span className={`rubric-chip rubric-chip--${summary.code}`}>{summary.code}</span>
+                <span className="rubric-table__label">{summary.label}</span>
+              </span>
+              <span className="rubric-table__count">{summary.count}</span>
+              <span className="rubric-table__money">{formatCurrency(summary.total)}</span>
+              <span className="rubric-table__share">
+                <span className="rubric-bar" aria-hidden="true">
+                  <span
+                    className={`rubric-bar__fill rubric-bar__fill--${summary.code}`}
+                    style={{ width: `${Math.max(2, Math.min(100, widthShare))}%` }}
+                  />
+                </span>
+                <span className="rubric-table__pct">{formatPercent(summary.finalShare)}</span>
+              </span>
+            </div>
+          );
+        })}
       </div>
     </section>
   );
 }
 
-function ParameterField({
-  parameter,
-  value,
-  onChange,
+function ConsolidatedCard({
+  calculation,
+  itemCount,
 }: {
-  parameter: any;
-  value: number;
-  onChange: (value: number) => void;
+  calculation: BudgetCalculation;
+  itemCount: number;
 }) {
+  const rows: Array<{ key: string; label: string; value: number; total?: boolean }> = [
+    { key: "subtotal", label: "Custos diretos", value: calculation.subtotal },
+    { key: "taxes", label: "Impostos e incubação", value: calculation.taxesTotal },
+    { key: "reserve", label: "Fundo de reserva", value: calculation.reserveFund },
+    { key: "invest", label: "Fundo de investimento", value: calculation.investmentFund },
+    { key: "profit", label: "Lucro", value: calculation.profit },
+    { key: "total", label: "Total final do projeto", value: calculation.grossTotal, total: true },
+  ];
+
+  const stack = rows.filter((r) => !r.total);
+
   return (
-    <div className="parameter-row">
-      <span>{parameter.label}</span>
-      <input
-        aria-label={parameter.label}
-        type="number"
-        min={0}
-        max={99.99}
-        step="0.01"
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value) || 0)}
-      />
-      <strong>{formatCurrency(parameter.amount)}</strong>
-      <strong>{formatPercent(parameter.effectiveRate)}</strong>
-    </div>
+    <section className="ana-card consolidated-card">
+      <header className="ana-card__head">
+        <div>
+          <h3 className="ana-card__title">Resultado consolidado</h3>
+          <p className="ana-card__subtitle">
+            Composição do valor final · {itemCount} itens selecionados
+          </p>
+        </div>
+        <span className="ana-card__meta">Valores em R$</span>
+      </header>
+
+      <div className="stack-bar" role="img" aria-label="Composição percentual do valor final">
+        {stack.map((row) => {
+          const share = calculation.grossTotal > 0 ? (row.value / calculation.grossTotal) * 100 : 0;
+          if (share <= 0) return null;
+          return (
+            <span
+              key={row.key}
+              className={`stack-bar__seg stack-bar__seg--${row.key}`}
+              style={{ width: `${share}%` }}
+              title={`${row.label}: ${formatCurrency(row.value)} (${formatPercent(share)})`}
+            />
+          );
+        })}
+      </div>
+
+      <ul className="stack-legend">
+        {stack.map((row) => {
+          const share = calculation.grossTotal > 0 ? (row.value / calculation.grossTotal) * 100 : 0;
+          return (
+            <li key={row.key} className="stack-legend__item">
+              <span className={`stack-dot stack-dot--${row.key}`} aria-hidden="true" />
+              <span className="stack-legend__label">{row.label}</span>
+              <span className="stack-legend__pct">{formatPercent(share)}</span>
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="result-table" role="table">
+        <div className="result-table__head" role="row">
+          <span>Componente</span>
+          <span>Valor</span>
+          <span>% Final</span>
+        </div>
+        {rows.map((row) => {
+          const share = calculation.grossTotal > 0 ? (row.value / calculation.grossTotal) * 100 : 0;
+          return (
+            <div
+              key={row.key}
+              className={row.total ? "result-table__row result-table__row--total" : "result-table__row"}
+              role="row"
+            >
+              <span className="result-table__label">{row.label}</span>
+              <span className="result-table__money">{formatCurrency(row.value)}</span>
+              <span className="result-table__pct">{formatPercent(share)}</span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
